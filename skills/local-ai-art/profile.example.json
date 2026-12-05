@@ -1,0 +1,23 @@
+{
+  "stack_dir": "C:/Users/you/ai-art",
+  "port": 8188,
+  "comfy_url": "http://127.0.0.1:8188",
+  "platform": "windows",
+  "python": "C:/Users/you/ai-art/ComfyUI_windows_portable/python_embeded/python.exe",
+  "comfy_dir": "C:/Users/you/ai-art/ComfyUI_windows_portable/ComfyUI",
+  "models_dir": "C:/Users/you/ai-art/models",
+  "tier": "full",
+  "video_area": 518400,
+  "comfyui_version": "v0.46.0",
+  "comfyui_build": "cu130",
+  "gpu": "NVIDIA GPU name",
+  "installed": "YYYY-MM-DD",
+  "launch_args": [],
+  "licenses_accepted": { "noobai": "2026-01-01" },
+  "style_defaults": { "tabletop-map": "sdxl_base", "lora": "sdxl_base" },
+  "dinov3_hf": "C:/Users/you/ai-art/models/dinov3",
+  "games": ["game.exe"],
+  "do_not_train": ["*/hero_forge/*", "*/publisher_art/*"],
+  "rules": [],
+  "skill_dir": "C:/Users/you/.claude/skills/local-ai-art"
+}

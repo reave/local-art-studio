@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "name": "Marsh Road Crossing",
+  "grid": {"type": "hex-pointy", "px": 64, "cols": 9, "rows": 7, "offset": "odd"},
+  "legend": {"grass": "g", "sand": "s", "water": "w", "deep-water": "D", "road": "r", "dirt": "d"},
+  "levels": [
+    {
+      "id": "ground",
+      "name": "Ground level",
+      "elevation_ft": 0,
+      "cells": [
+        "gggggggss",
+        "gggggsswg",
+        "ggggssDwg",
+        "rrrrrwwDr",
+        "gggssgDwg",
+        "ggdggsswg",
+        "gggggggss"
+      ],
+      "heights": [
+        "000000000",
+        "000000000",
+        "000000000",
+        "000000000",
+        "011000000",
+        "122100000",
+        "011000000"
+      ],
+      "walls": [
+        {"a": [160.0, 55.43], "b": [192.0, 73.9], "kind": "terrain", "open": false},
+        {"a": [192.0, 73.9], "b": [192.0, 110.85], "kind": "terrain", "open": false},
+        {"a": [192.0, 110.85], "b": [160.0, 129.33], "kind": "terrain", "open": false}
+      ],
+      "lights": [
+        {"x": 96.0, "y": 314.08, "radius_px": 150, "color": "#ff9a3c", "intensity": 0.7}
+      ],
+      "regions": [
+        {"name": "Ford", "cells": [[5, 3], [6, 3]]},
+        {"name": "Hill camp", "cells": [[0, 5], [1, 5], [2, 5], [1, 4], [1, 6]]}
+      ],
+      "props": [
+        {"id": "tent-1", "kind": "tent", "label": "Peddler's tent", "x": 130.0, "y": 289.08, "w": 60, "h": 50, "rot_deg": 20, "asset": null},
+        {"id": "cart-1", "kind": "cart", "label": "Overturned cart", "x": 100, "y": 160, "w": 70, "h": 40, "rot_deg": 0, "asset": null}
+      ]
+    }
+  ],
+  "art": {"map": null, "layers": []},
+  "meta": {"seed": 21, "generator": "hand-written", "brief": null, "created": "2026-11-28"}
+}

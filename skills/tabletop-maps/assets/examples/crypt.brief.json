@@ -1,0 +1,13 @@
+{
+  "subject": "a damp crypt with three rooms, lamplit and silent",
+  "use": "tabletop-map",
+  "kind": "dungeon",
+  "place": "Crypt of the Pale Lamp",
+  "size": { "cols": 10, "rows": 8 },
+  "grid": { "type": "square", "px": 70 },
+  "levels": 1,
+  "scale": "5 ft",
+  "platforms": ["foundry", "generic"],
+  "commercial": true
+}
+

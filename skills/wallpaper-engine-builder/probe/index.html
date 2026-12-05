@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>WE environment probe</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0a1e;color:#e8e8f0;font:20px/1.3 Consolas,"Cascadia Mono",monospace}
+#grid{position:absolute;inset:0;width:100%;height:100%}
+.panel{position:absolute;background:#000d;padding:12px 16px;border:2px solid #ff4fd0;white-space:pre;z-index:5;max-height:96vh;overflow:hidden}
+.panel b{color:#5fe0d8;font-weight:normal}
+</style>
+</head>
+<body>
+<canvas id="grid"></canvas>
+<script>
+/* Wallpaper Engine environment probe (read-only).
+ *
+ * Gathers what a web wallpaper can read about the desk it runs on and shows it three ways:
+ *   1. On screen: the same panel repeated at several spots, so it is readable wherever the screens land
+ *      (in "Stretch single wallpaper" part of the page can sit off-screen on a staggered layout).
+ *   2. window.__probe (an object) and window.__probeJSON() (a string): read them over the CEF devtools
+ *      port with scripts/Read-ProbeOverCdp.mjs, or in the devtools console.
+ *   3. console.log lines that start with "WE_PROBE " (one JSON object, at most every 5 s), and the last
+ *      result kept in localStorage under "we-probe" (if storage works there; the probe reports that).
+ * It writes no files, changes no settings and, unless the "Test a network fetch" property is turned on,
+ * makes no network request (the local probe.txt read is a file:// fetch inside the project folder).
+ * Every Wallpaper Engine API is optional: in a normal browser the probe still runs and says what is missing.
+ */
+var P = window.__probe = {
+  probeVersion: 1,
+  startedAt: new Date().toISOString(),
+  page: {}, screen: {}, media: {}, gl: null, webgpu: 'pending', refresh: 'measuring',
+  fetchLocal: 'pending', fetchNetwork: 'off', storage: {}, env: {},
+  we: {
+    userProperties: null, userPropertyKeys: [], generalProperties: null,
+    setPausedEvents: [], directoryEvents: [], pluginsLoaded: [],
+    audio: { available: typeof window.wallpaperRegisterAudioListener === 'function', calls: 0, callsPerSecond: 0, length: null, peak: 0, mean: 0, framesWithSound: 0 },
+    mediaApi: {
+      integrationConstants: window.wallpaperMediaIntegration ? JSON.parse(JSON.stringify(window.wallpaperMediaIntegration)) : null,
+      status: null, properties: null, thumbnail: null, playback: null, timeline: null,
+      registered: []
+    }
+  },
+  log: []
+};
+var settings = { textsize: 20, view: 'summary', grid: true, nettest: false, testurl: '' };
+var dirty = true;
+function note(s) { P.log.push(new Date().toISOString().slice(11, 19) + ' ' + s); if (P.log.length > 12) P.log.shift(); dirty = true; }
+
+// The listener must be assigned at the top level, not in onload (docs: web/api/propertylistener.html).
+window.wallpaperPropertyListener = {
+  applyUserProperties: function (props) {
+    var keys = Object.keys(props);
+    P.we.userPropertyKeys = Array.from(new Set(P.we.userPropertyKeys.concat(keys))).sort();
+    P.we.userProperties = P.we.userProperties || {};
+    keys.forEach(function (k) {
+      var v = props[k] && props[k].value;
+      P.we.userProperties[k] = { type: typeof v, value: typeof v === 'string' && v.length > 80 ? v.slice(0, 80) + '...' : v };
+      if (k in settings) settings[k] = v;
+    });
+    note('applyUserProperties: ' + keys.join(','));
+    if (keys.indexOf('nettest') >= 0 || keys.indexOf('testurl') >= 0) netTest();
+    layout();
+  },
+  applyGeneralProperties: function (props) {
+    P.we.generalProperties = Object.assign(P.we.generalProperties || {}, props);
+    note('applyGeneralProperties: ' + Object.keys(props).join(','));
+  },
+  setPaused: function (paused) {
+    P.we.setPausedEvents.push({ at: new Date().toISOString(), paused: !!paused });
+    if (P.we.setPausedEvents.length > 10) P.we.setPausedEvents.shift();
+    note('setPaused ' + paused);
+  },
+  userDirectoryFilesAddedOrChanged: function (name, files) { P.we.directoryEvents.push({ name: name, added: (files || []).length }); dirty = true; },
+  userDirectoryFilesRemoved: function (name, files) { P.we.directoryEvents.push({ name: name, removed: (files || []).length }); dirty = true; }
+};
+// RGB plugins (docs: web/api/rgb.html). Only records which plugins load; sends no colours.
+window.wallpaperPluginListener = { onPluginLoaded: function (name, version) { P.we.pluginsLoaded.push({ name: name, version: version }); dirty = true; } };
+
+function readPage() {
+  var dpr = window.devicePixelRatio || 1, vv = window.visualViewport;
+  P.page = {
+    innerCss: [innerWidth, innerHeight],
+    devicePixelRatio: dpr,
+    innerDevicePx: [Math.round(innerWidth * dpr), Math.round(innerHeight * dpr)],
+    outerCss: [outerWidth, outerHeight],
+    visualViewport: vv ? [vv.width, vv.height, vv.scale] : null,
+    screenPosition: [window.screenX, window.screenY],
+    location: location.href,
+    protocol: location.protocol,
+    visibility: document.visibilityState,
+    hasFocus: document.hasFocus()
+  };
+  P.screen = {
+    size: [screen.width, screen.height], avail: [screen.availWidth, screen.availHeight],
+    availPos: [screen.availLeft, screen.availTop], colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
+    isExtended: 'isExtended' in screen ? screen.isExtended : 'n/a',
+    orientation: screen.orientation ? screen.orientation.type : null
+  };
+  var mq = function (q) { return window.matchMedia(q).matches; };
+  P.media = {
+    prefersDark: mq('(prefers-color-scheme: dark)'),
+    dynamicRangeHigh: mq('(dynamic-range: high)'),
+    videoDynamicRangeHigh: mq('(video-dynamic-range: high)'),
+    colorGamut: mq('(color-gamut: rec2020)') ? 'rec2020' : mq('(color-gamut: p3)') ? 'p3' : mq('(color-gamut: srgb)') ? 'srgb' : 'unknown',
+    prefersReducedMotion: mq('(prefers-reduced-motion: reduce)'),
+    forcedColors: mq('(forced-colors: active)'),
+    pointerFine: mq('(pointer: fine)'), hover: mq('(hover: hover)')
+  };
+  var ro = Intl.DateTimeFormat().resolvedOptions();
+  P.env = {
+    userAgent: navigator.userAgent,
+    brands: navigator.userAgentData ? navigator.userAgentData.brands.map(function (b) { return b.brand + ' ' + b.version; }) : null,
+    platform: navigator.userAgentData ? navigator.userAgentData.platform : navigator.platform,
+    language: navigator.language, languages: navigator.languages,
+    timeZone: ro.timeZone, locale: ro.locale,
+    hourCycle: new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle || null,
+    sampleTime: new Date().toLocaleString(), sampleDate: new Date().toLocaleDateString(undefined, { dateStyle: 'full' }),
+    hardwareConcurrency: navigator.hardwareConcurrency, deviceMemoryGB: navigator.deviceMemory || null,
+    online: navigator.onLine, webdriver: !!navigator.webdriver,
+    jsHeap: performance.memory ? { limitMB: Math.round(performance.memory.jsHeapSizeLimit / 1048576), usedMB: Math.round(performance.memory.usedJSHeapSize / 1048576) } : null,
+    crossOriginIsolated: window.crossOriginIsolated,
+    offscreenCanvas: typeof OffscreenCanvas !== 'undefined', createImageBitmap: typeof createImageBitmap === 'function',
+    workers: typeof Worker !== 'undefined', wasm: typeof WebAssembly === 'object',
+    audioContext: typeof (window.AudioContext || window.webkitAudioContext) === 'function',
+    getUserMedia: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+  };
+}
+
+function readGL() {
+  var c = document.createElement('canvas'), gl = c.getContext('webgl2'), out = { webgl2: !!gl, webgl1: false };
+  if (!gl) { out.webgl1 = !!c.getContext('webgl'); P.gl = out; return; }
+  var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  out.vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+  out.renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  out.version = gl.getParameter(gl.VERSION);
+  out.glsl = gl.getParameter(gl.SHADING_LANGUAGE_VERSION);
+  ['MAX_TEXTURE_SIZE', 'MAX_RENDERBUFFER_SIZE', 'MAX_SAMPLES', 'MAX_DRAW_BUFFERS', 'MAX_COLOR_ATTACHMENTS', 'MAX_TEXTURE_IMAGE_UNITS',
+    'MAX_COMBINED_TEXTURE_IMAGE_UNITS', 'MAX_3D_TEXTURE_SIZE', 'MAX_ARRAY_TEXTURE_LAYERS', 'MAX_VERTEX_ATTRIBS', 'MAX_FRAGMENT_UNIFORM_VECTORS',
+    'MAX_VARYING_VECTORS', 'MAX_UNIFORM_BLOCK_SIZE'].forEach(function (k) { out[k] = gl.getParameter(gl[k]); });
+  out.MAX_VIEWPORT_DIMS = Array.from(gl.getParameter(gl.MAX_VIEWPORT_DIMS));
+  var hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+  out.fragmentHighp = hp ? hp.precision : 0;
+  out.extensions = gl.getSupportedExtensions();
+  var ani = gl.getExtension('EXT_texture_filter_anisotropic');
+  out.maxAnisotropy = ani ? gl.getParameter(ani.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 0;
+  // Can we actually render to RGBA16F (needs EXT_color_buffer_float)?
+  out.floatTargets = false;
+  if (gl.getExtension('EXT_color_buffer_float')) {
+    var t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, 4, 4);
+    var f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    out.floatTargets = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.deleteFramebuffer(f); gl.deleteTexture(t);
+  }
+  out.contextAttributes = gl.getContextAttributes();
+  var lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();   // free it at once
+  P.gl = out;
+}
+
+function readWebGPU() {
+  if (!navigator.gpu) { P.webgpu = 'navigator.gpu missing'; return; }
+  navigator.gpu.requestAdapter().then(function (a) {
+    if (!a) { P.webgpu = 'no adapter'; dirty = true; return; }
+    var i = a.info || {};
+    P.webgpu = { vendor: i.vendor, architecture: i.architecture, device: i.device, description: i.description,
+      maxTextureDimension2D: a.limits && a.limits.maxTextureDimension2D, features: Array.from(a.features || []).slice(0, 30) };
+    dirty = true;
+  }, function (e) { P.webgpu = 'error: ' + e; dirty = true; });
+}
+
+// Display refresh as rAF sees it (in span mode it is unverified which screen drives it).
+(function measureRefresh() {
+  var ts = [], start = null;
+  function step(t) {
+    if (start === null) start = t;
+    ts.push(t);
+    if (t - start < 2000) return requestAnimationFrame(step);
+    var d = []; for (var i = 1; i < ts.length; i++) d.push(ts[i] - ts[i - 1]);
+    d.sort(function (a, b) { return a - b; });
+    var med = d[Math.floor(d.length / 2)] || 0;
+    P.refresh = { rafHzMedian: med ? +(1000 / med).toFixed(1) : 0, frames: ts.length, worstMs: +(d[d.length - 1] || 0).toFixed(1),
+      note: 'requestAnimationFrame rate; Wallpaper Engine leaves FPS limiting to the wallpaper (docs: web/performance/fps.html)' };
+    dirty = true;
+  }
+  requestAnimationFrame(step);
+})();
+
+function readStorage() {
+  try { localStorage.setItem('we-probe-test', '1'); P.storage.localStorage = localStorage.getItem('we-probe-test') === '1'; localStorage.removeItem('we-probe-test'); }
+  catch (e) { P.storage.localStorage = 'error: ' + e.name; }
+  try { var prev = JSON.parse(localStorage.getItem('we-probe') || 'null'); P.storage.previousRun = prev ? prev.startedAt : null; }
+  catch (e) { P.storage.previousRun = null; }
+  P.storage.indexedDB = typeof indexedDB !== 'undefined';
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(function (e) { P.storage.quotaMB = Math.round(e.quota / 1048576); dirty = true; }, function () {});
+}
+
+fetch('probe.txt').then(function (r) { return r.text(); })
+  .then(function (t) { P.fetchLocal = 'ok: ' + t.trim(); dirty = true; }, function (e) { P.fetchLocal = 'blocked: ' + e; dirty = true; });
+
+function netTest() {
+  if (!settings.nettest) { P.fetchNetwork = 'off'; return; }
+  var url = settings.testurl || 'https://example.com/';
+  P.fetchNetwork = 'pending ' + url; dirty = true;
+  fetch(url, { cache: 'no-store' }).then(function (r) { P.fetchNetwork = 'allowed (' + r.status + ') ' + url; dirty = true; },
+    function (e) { P.fetchNetwork = 'blocked: ' + e + ' (' + url + ')'; dirty = true; });
+}
+
+/* ---- Wallpaper Engine audio (docs: web/audio/visualizer.html): raw values, no processing ---- */
+var sec = { n: 0, max: 0, sum: 0, sound: 0 };
+if (P.we.audio.available) {
+  window.wallpaperRegisterAudioListener(function (a) {
+    P.we.audio.calls++; P.we.audio.length = a.length; sec.n++;
+    var m = 0, s = 0;
+    for (var i = 0; i < a.length; i++) { var v = a[i]; if (v > m) m = v; s += v; }
+    if (m > sec.max) sec.max = m; sec.sum += s / a.length; if (m > 0) sec.sound++;
+  });
+}
+setInterval(function () {
+  var A = P.we.audio;
+  A.callsPerSecond = sec.n; A.peak = +sec.max.toFixed(4); A.mean = sec.n ? +(sec.sum / sec.n).toFixed(5) : 0; A.framesWithSound = sec.sound;
+  sec = { n: 0, max: 0, sum: 0, sound: 0 };
+  dirty = true;
+}, 1000);
+
+/* ---- Media integration (docs: web/audio/media.html). Records shapes, not the thumbnail image itself. ---- */
+var M = P.we.mediaApi;
+function reg(fn, slot, map) {
+  if (typeof window[fn] !== 'function') return;
+  M.registered.push(fn);
+  window[fn](function (ev) { M[slot] = map ? map(ev) : ev; M[slot + 'At'] = new Date().toISOString(); dirty = true; });
+}
+reg('wallpaperRegisterMediaStatusListener', 'status');
+reg('wallpaperRegisterMediaPropertiesListener', 'properties');
+reg('wallpaperRegisterMediaThumbnailListener', 'thumbnail', function (ev) {
+  var o = {}; Object.keys(ev).forEach(function (k) { o[k] = k === 'thumbnail' ? (ev[k] ? String(ev[k]).slice(0, 30) + '... (' + String(ev[k]).length + ' chars)' : ev[k]) : ev[k]; });
+  return o;
+});
+reg('wallpaperRegisterMediaPlaybackListener', 'playback');
+reg('wallpaperRegisterMediaTimelineListener', 'timeline');
+
+/* ---- Output ---- */
+window.__probeJSON = function () { return JSON.stringify(P, null, 2); };
+var lastLog = 0;
+function publish() {
+  var now = Date.now();
+  if (now - lastLog < 5000) return;
+  lastLog = now;
+  try { console.log('WE_PROBE ' + JSON.stringify(P)); } catch (e) { /* ignore */ }
+  try { localStorage.setItem('we-probe', JSON.stringify(P)); } catch (e) { /* storage may be off */ }
+}
+
+function summary() {
+  var p = P.page, g = P.gl || {}, A = P.we.audio, r = P.refresh, l = [];
+  var h = function (s) { return '<b>' + s + '</b>'; };
+  var e = function (s) { return esc(String(s)); };
+  l.push(h('WE ENVIRONMENT PROBE v' + P.probeVersion) + '  ' + new Date().toLocaleTimeString());
+  l.push('page css ' + p.innerCss.join('x') + '  DPR ' + p.devicePixelRatio + '  => device px ' + p.innerDevicePx.join('x'));
+  l.push('screen ' + P.screen.size.join('x') + ' avail ' + P.screen.avail.join('x') + ' at ' + P.screen.availPos.join(',') + '  depth ' + P.screen.colorDepth);
+  l.push('rAF ' + (r.rafHzMedian !== undefined ? r.rafHzMedian + ' Hz (worst ' + r.worstMs + ' ms)' : r));
+  l.push('dark ' + P.media.prefersDark + '  HDR media query ' + P.media.dynamicRangeHigh + '  gamut ' + P.media.colorGamut);
+  l.push('locale ' + P.env.locale + '  tz ' + P.env.timeZone + '  hourCycle ' + P.env.hourCycle);
+  l.push('UA ' + e(P.env.brands ? P.env.brands.join(', ') : P.env.userAgent.slice(0, 90)));
+  l.push('cores ' + P.env.hardwareConcurrency + '  deviceMemory ' + P.env.deviceMemoryGB + ' GB (capped by the browser)');
+  l.push(h('GPU ') + e(g.renderer || 'no WebGL2'));
+  if (g.webgl2) l.push('  maxTex ' + g.MAX_TEXTURE_SIZE + '  samples ' + g.MAX_SAMPLES + '  float targets ' + g.floatTargets + '  aniso ' + g.maxAnisotropy + '  ext ' + g.extensions.length);
+  l.push('  WebGPU ' + e(typeof P.webgpu === 'string' ? P.webgpu : (P.webgpu.vendor + ' ' + P.webgpu.architecture)));
+  l.push(h('WE ') + 'audio ' + (A.available ? A.callsPerSecond + ' calls/s, len ' + A.length + ', peak ' + A.peak + ', mean ' + A.mean : 'not available'));
+  l.push('  user props ' + (P.we.userProperties ? P.we.userPropertyKeys.length + ' keys' : 'none yet') + '  general ' + e(P.we.generalProperties ? JSON.stringify(P.we.generalProperties).slice(0, 70) : 'none yet'));
+  l.push('  media ' + (M.registered.length ? M.registered.length + ' listeners; status ' + e(JSON.stringify(M.status)) + ' playback ' + e(JSON.stringify(M.playback)) : 'not available'));
+  l.push('  constants ' + e(JSON.stringify(M.integrationConstants)));
+  l.push('  plugins ' + e(JSON.stringify(P.we.pluginsLoaded)) + '  paused events ' + P.we.setPausedEvents.length);
+  l.push('fetch local ' + e(P.fetchLocal) + '  network ' + e(P.fetchNetwork));
+  l.push('storage local ' + e(P.storage.localStorage) + '  quota ' + P.storage.quotaMB + ' MB  prev ' + e(P.storage.previousRun));
+  l.push('url ' + e(p.location.slice(0, 90)));
+  l.push(h('log'));
+  return l.concat(P.log.slice(-6).map(e)).join('\n');
+}
+
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+function drawGrid() {
+  var cv = document.getElementById('grid'), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  var x = cv.getContext('2d'), W = cv.width, H = cv.height;
+  x.fillStyle = '#0b0a1e'; x.fillRect(0, 0, W, H);
+  if (!settings.grid) return;
+  // Grid in DEVICE pixels (what a wallpaper's canvas coordinates are), labelled every 500 px.
+  x.lineWidth = 1; x.font = Math.round(18 * dpr) + 'px Consolas';
+  for (var gx = 0; gx <= W; gx += 250) { x.strokeStyle = gx % 1000 ? '#2a2a44' : '#5fe0d8'; x.beginPath(); x.moveTo(gx + .5, 0); x.lineTo(gx + .5, H); x.stroke(); }
+  for (var gy = 0; gy <= H; gy += 250) { x.strokeStyle = gy % 1000 ? '#2a2a44' : '#5fe0d8'; x.beginPath(); x.moveTo(0, gy + .5); x.lineTo(W, gy + .5); x.stroke(); }
+  x.fillStyle = '#ffb45a';
+  for (gx = 0; gx < W; gx += 500) for (gy = 0; gy < H; gy += 500) x.fillText(gx + ',' + gy, gx + 6, gy + 22 * dpr);
+  // Corner markers: if one is missing on the real desk, that corner of the page is off-screen.
+  x.fillStyle = '#ff4fd0';
+  [[0, 0], [W - 60, 0], [0, H - 60], [W - 60, H - 60]].forEach(function (c) { x.fillRect(c[0], c[1], 60, 60); });
+}
+
+var panels = [];
+function layout() {
+  drawGrid();
+  panels.forEach(function (b) { b.remove(); });
+  panels = [];
+  var w = innerWidth, h = innerHeight;
+  // Repeat the panel along the width so each screen of a span shows a copy; two rows when the page is tall.
+  var cols = Math.max(1, Math.round(w / Math.max(700, h * 0.6))), rows = h > w * 0.9 ? 2 : 1;
+  for (var c = 0; c < cols; c++) for (var r = 0; r < rows; r++) {
+    var d = document.createElement('div'); d.className = 'panel';
+    d.style.fontSize = settings.textsize + 'px';
+    d.style.left = Math.round((c + 0.04) * w / cols) + 'px';
+    // 30% down: inside a center screen that is staggered lower than tall side screens (e.g. a wide screen starting ~20% down).
+    d.style.top = Math.round((r + 0.3) * h / (rows + 0.3)) + 'px';
+    d.style.maxWidth = Math.round(0.9 * w / cols) + 'px';
+    document.body.appendChild(d); panels.push(d);
+  }
+  dirty = true;
+}
+
+function tick() {
+  if (!dirty) return;
+  dirty = false;
+  var html = settings.view === 'json' ? esc(window.__probeJSON()) : summary();
+  panels.forEach(function (d) { d.innerHTML = html; });
+  publish();
+}
+
+var resizeTimer = 0;
+addEventListener('resize', function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { readPage(); layout(); }, 150); });
+document.addEventListener('visibilitychange', function () { note('visibility ' + document.visibilityState); });
+
+readPage(); readGL(); readWebGPU(); readStorage(); layout();
+setInterval(function () { readPage(); dirty = true; }, 5000);
+setInterval(tick, 250);
+</script>
+</body>
+</html>

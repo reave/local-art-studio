@@ -1,0 +1,15 @@
+{
+  "name": "local-art-studio",
+  "owner": {
+    "name": "reave",
+    "email": "1323535+reave@users.noreply.github.com"
+  },
+  "description": "Free local AI art, Wallpaper Engine wallpapers and tabletop RPG maps and assets, generated on your own GPU.",
+  "plugins": [
+    {
+      "name": "local-art-studio",
+      "source": "./",
+      "description": "Free local AI art, Wallpaper Engine wallpapers and tabletop RPG maps and assets, generated on your own GPU."
+    }
+  ]
+}

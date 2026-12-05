@@ -1,0 +1,80 @@
+name: Release
+
+# On every push to main: when .claude-plugin/plugin.json holds a version with no vX.Y.Z tag yet,
+# test, build the share zips and publish a GitHub Release with them. Otherwise do nothing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content .claude-plugin/plugin.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+          if (git tag --list "v$v") { "new=false" >> $env:GITHUB_OUTPUT; "v$v is already released" }
+          else { "new=true" >> $env:GITHUB_OUTPUT; "releasing v$v" }
+      - uses: actions/setup-python@v5
+        if: steps.ver.outputs.new == 'true'
+        id: py
+        with:
+          python-version: "3.11"
+      - name: Test
+        if: steps.ver.outputs.new == 'true'
+        run: |
+          python -m pip install pytest numpy pillow scipy
+          python -m pytest tests -q -p no:cacheprovider
+      - name: Build the zips
+        if: steps.ver.outputs.new == 'true'
+        shell: pwsh
+        env:
+          # Your personal deny-list (one string per line), stored as a repository secret. Never printed.
+          LEAK_DENYLIST: ${{ secrets.LEAK_DENYLIST }}
+        run: |
+          $home_dir = Join-Path $env:RUNNER_TEMP 'las-home'
+          New-Item -ItemType Directory -Force $home_dir | Out-Null
+          $deny = if ($env:LEAK_DENYLIST) { $env:LEAK_DENYLIST } else { 'local-art-studio-ci-placeholder-entry' }
+          Set-Content -Path (Join-Path $home_dir 'leak-denylist.txt') -Value $deny -Encoding utf8
+          $env:LOCAL_ART_STUDIO_HOME = $home_dir
+          $env:LAS_BUILD_PYTHON = '${{ steps.py.outputs.python-path }}'
+          $v = '${{ steps.ver.outputs.version }}'
+          $dist = Join-Path $env:RUNNER_TEMP 'dist'
+          ./tools/build-share.ps1 --package friend --out (Join-Path $dist "local-art-studio-$v")
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/build-share.ps1 --package full --claude-ai --out (Join-Path $dist "local-art-studio-full-$v")
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $assets = Join-Path $env:RUNNER_TEMP 'assets'
+          New-Item -ItemType Directory -Force $assets | Out-Null
+          Copy-Item (Join-Path $dist "*.zip") $assets
+          Get-ChildItem (Join-Path $dist 'claude-ai') -Filter *.zip | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $assets ("claude-ai-" + $_.BaseName + "-$v.zip")) }
+          Get-ChildItem $assets | Format-Table Name, Length
+      - name: Release notes from CHANGELOG.md
+        if: steps.ver.outputs.new == 'true'
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($text, "(?ms)^## $([regex]::Escape($v))\b[^\n]*\n(.*?)(?=^## |\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "Release $v" }
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'notes.md') -Value $notes -Encoding utf8
+      - name: Publish the release
+        if: steps.ver.outputs.new == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          gh release create "v$v" (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'assets') -Filter *.zip).FullName `
+            --target $env:GITHUB_SHA --title "local-art-studio $v" --notes-file (Join-Path $env:RUNNER_TEMP 'notes.md')

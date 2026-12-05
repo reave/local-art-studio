@@ -1,0 +1,35 @@
+{
+  "_note": "Six fixed prompts per kind for `lora eval`. {trigger} is the LoRA's trigger word (an outfit: each subset's trigger, so every outfit prompt runs once per subset); {class} is the dataset's class words (empty when it has none). The same text, same seed, is run with no LoRA and with every saved checkpoint. A prompt may carry its own size [width, height].",
+  "character": [
+    {"id": "front-portrait", "prompt": "{trigger}, {class}, front portrait, looking at viewer, simple background", "size": [832, 1216]},
+    {"id": "full-body", "prompt": "{trigger}, {class}, full body, standing, simple background", "size": [832, 1216]},
+    {"id": "three-quarter", "prompt": "{trigger}, {class}, three-quarter view, upper body, simple background", "size": [832, 1216]},
+    {"id": "dramatic-light", "prompt": "{trigger}, {class}, dramatic lighting, strong rim light, deep shadows, upper body", "size": [832, 1216]},
+    {"id": "sitting", "prompt": "{trigger}, {class}, sitting on a wooden chair, indoors, full body", "size": [832, 1216]},
+    {"id": "different-outfit", "prompt": "{trigger}, {class}, wearing a long winter coat and a scarf, standing in the snow, full body", "size": [832, 1216]}
+  ],
+  "style": [
+    {"id": "portrait", "prompt": "{trigger}, a portrait of an old sailor with a grey beard"},
+    {"id": "animal", "prompt": "{trigger}, a fox sitting in tall grass"},
+    {"id": "street", "prompt": "{trigger}, a busy market street with stalls and lanterns"},
+    {"id": "still-life", "prompt": "{trigger}, a bowl of fruit and a jug on a table"},
+    {"id": "landscape", "prompt": "{trigger}, a mountain lake at dawn, mist over the water, pine forest", "size": [1216, 832]},
+    {"id": "interior", "prompt": "{trigger}, a cosy kitchen interior, morning light through the window", "size": [1216, 832]}
+  ],
+  "object": [
+    {"id": "front", "prompt": "{trigger}, {class}, front view, centred, plain background"},
+    {"id": "side", "prompt": "{trigger}, {class}, side view, plain background"},
+    {"id": "top", "prompt": "{trigger}, {class}, seen from above, top view, plain background"},
+    {"id": "close-up", "prompt": "{trigger}, {class}, extreme close-up, macro detail, shallow depth of field"},
+    {"id": "small", "prompt": "{trigger}, {class}, small in the frame, wide shot, lots of empty space"},
+    {"id": "in-scene", "prompt": "{trigger}, {class}, lying on a wooden table in a candle-lit tavern, in a scene with other objects", "size": [1216, 832]}
+  ],
+  "outfit": [
+    {"id": "woman-front", "prompt": "{trigger}, a young woman wearing the outfit, front view, full body, simple background", "size": [832, 1216]},
+    {"id": "woman-side", "prompt": "{trigger}, a young woman wearing the outfit, from side, full body, simple background", "size": [832, 1216]},
+    {"id": "woman-close", "prompt": "{trigger}, a young woman wearing the outfit, upper body, detail of the clothes", "size": [832, 1216]},
+    {"id": "man-front", "prompt": "{trigger}, a tall man wearing the outfit, front view, full body, simple background", "size": [832, 1216]},
+    {"id": "man-side", "prompt": "{trigger}, a tall man wearing the outfit, from side, full body, simple background", "size": [832, 1216]},
+    {"id": "man-close", "prompt": "{trigger}, a tall man wearing the outfit, upper body, detail of the clothes", "size": [832, 1216]}
+  ]
+}

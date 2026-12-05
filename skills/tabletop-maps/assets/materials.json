@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "units": "height is in feet relative to the level's floor (negative = below it); colours are #rrggbb",
+  "materials": {
+    "stone-floor": {"name": "Stone floor", "seg_color": "#503232", "guide_color": "#a29b92", "solid": false, "height": 0},
+    "wood-floor": {"name": "Wood floor", "seg_color": "#5200ff", "guide_color": "#8a6038", "solid": false, "height": 0},
+    "dirt": {"name": "Dirt", "seg_color": "#787846", "guide_color": "#7a5c3c", "solid": false, "height": 0},
+    "grass": {"name": "Grass", "seg_color": "#04fa07", "guide_color": "#5a8a3c", "solid": false, "height": 0},
+    "sand": {"name": "Sand", "seg_color": "#a09614", "guide_color": "#d8c78e", "solid": false, "height": 0},
+    "water": {"name": "Shallow water", "seg_color": "#3de6fa", "guide_color": "#4f86a8", "solid": false, "height": -1},
+    "deep-water": {"name": "Deep water", "seg_color": "#0907e6", "guide_color": "#2a4a6e", "solid": false, "height": -3},
+    "lava": {"name": "Lava", "seg_color": "#ff6600", "guide_color": "#c8501e", "solid": false, "height": -1},
+    "rubble": {"name": "Rubble", "seg_color": "#ff290a", "guide_color": "#8a8078", "solid": false, "height": 1},
+    "wall-mass": {"name": "Solid wall or rock", "seg_color": "#787878", "guide_color": "#3a3632", "solid": true, "height": 10},
+    "void": {"name": "Empty / outside the map", "seg_color": "#000000", "guide_color": "#101010", "solid": false, "height": 0},
+    "roof": {"name": "Roof", "seg_color": "#ff09e0", "guide_color": "#7a4a3c", "solid": true, "height": 15},
+    "road": {"name": "Road", "seg_color": "#8c8c8c", "guide_color": "#9a8468", "solid": false, "height": 0},
+    "plaza": {"name": "Plaza", "seg_color": "#ebff07", "guide_color": "#aaa59c", "solid": false, "height": 0}
+  }
+}

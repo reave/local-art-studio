@@ -1,0 +1,21 @@
+{
+  "span": {
+    "width": 3840,
+    "height": 1080,
+    "screens": [
+      { "x": 0, "y": 0, "w": 1920, "h": 1080, "rotation": "none" },
+      { "x": 1920, "y": 0, "w": 1920, "h": 1080, "rotation": "none" }
+    ],
+    "dpr": 1
+  },
+  "vram_cap_mb": null,
+  "harness_cap_mb": null,
+  "wallpapers": [
+    { "name": "my-wallpaper", "repo": "<path to my-wallpaper repo>", "installed_build": null }
+  ],
+  "install_ignore": ["runtime-file.txt"],
+  "backup_root": "<path to a backup folder>",
+  "rules": ["A standing rule, in your own words"],
+  "games_on_this_pc": ["my-game.exe"],
+  "local_ai_art": false
+}

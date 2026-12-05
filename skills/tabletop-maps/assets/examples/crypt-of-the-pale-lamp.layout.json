@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "Crypt of the Pale Lamp",
+  "grid": {"type": "square", "px": 70, "cols": 10, "rows": 8, "offset": "odd"},
+  "legend": {"stone-floor": ".", "wood-floor": "=", "water": "~", "wall-mass": "#"},
+  "levels": [
+    {
+      "id": "crypt",
+      "name": "Crypt",
+      "elevation_ft": 0,
+      "cells": [
+        "##########",
+        "#....#===#",
+        "#....#===#",
+        "#....#===#",
+        "##.####=##",
+        "#...~~...#",
+        "#........#",
+        "##########"
+      ],
+      "walls": [
+        {"a": [70, 70], "b": [350, 70], "kind": "wall", "open": false},
+        {"a": [70, 70], "b": [70, 140], "kind": "wall", "open": false},
+        {"a": [70, 140], "b": [70, 210], "kind": "window", "open": false},
+        {"a": [70, 210], "b": [70, 280], "kind": "wall", "open": false},
+        {"a": [350, 70], "b": [350, 140], "kind": "wall", "open": false},
+        {"a": [350, 140], "b": [350, 210], "kind": "window", "open": false},
+        {"a": [350, 210], "b": [350, 280], "kind": "wall", "open": false},
+        {"a": [70, 280], "b": [140, 280], "kind": "wall", "open": false},
+        {"a": [140, 280], "b": [210, 280], "kind": "door", "open": false},
+        {"a": [210, 280], "b": [350, 280], "kind": "wall", "open": false},
+        {"a": [420, 70], "b": [630, 70], "kind": "wall", "open": false},
+        {"a": [420, 70], "b": [420, 280], "kind": "wall", "open": false},
+        {"a": [630, 70], "b": [630, 280], "kind": "wall", "open": false},
+        {"a": [420, 280], "b": [490, 280], "kind": "wall", "open": false},
+        {"a": [490, 280], "b": [560, 280], "kind": "door", "open": false},
+        {"a": [560, 280], "b": [630, 280], "kind": "wall", "open": false},
+        {"a": [140, 280], "b": [140, 350], "kind": "wall", "open": false},
+        {"a": [210, 280], "b": [210, 350], "kind": "wall", "open": false},
+        {"a": [490, 280], "b": [490, 350], "kind": "wall", "open": false},
+        {"a": [560, 280], "b": [560, 350], "kind": "wall", "open": false},
+        {"a": [70, 350], "b": [140, 350], "kind": "wall", "open": false},
+        {"a": [210, 350], "b": [490, 350], "kind": "wall", "open": false},
+        {"a": [560, 350], "b": [630, 350], "kind": "wall", "open": false},
+        {"a": [70, 350], "b": [70, 490], "kind": "wall", "open": false},
+        {"a": [630, 350], "b": [630, 490], "kind": "wall", "open": false},
+        {"a": [70, 490], "b": [630, 490], "kind": "wall", "open": false}
+      ],
+      "lights": [
+        {"x": 210, "y": 175, "radius_px": 210, "color": "#ffb347", "intensity": 0.8},
+        {"x": 350, "y": 420, "radius_px": 280, "color": "#ffcf8a", "intensity": 0.6}
+      ],
+      "regions": [
+        {"name": "Guard room", "cells": [[1, 1], [2, 1], [3, 1], [4, 1], [1, 2], [2, 2], [3, 2], [4, 2], [1, 3], [2, 3], [3, 3], [4, 3]]},
+        {"name": "Storeroom", "cells": [[6, 1], [7, 1], [8, 1], [6, 2], [7, 2], [8, 2], [6, 3], [7, 3], [8, 3]]},
+        {"name": "Flooded hall", "cells": [[1, 5], [2, 5], [3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6], [6, 6], [7, 6], [8, 6], [2, 4], [7, 4]]}
+      ],
+      "props": [
+        {"id": "table-1", "kind": "table", "label": "Long table", "x": 100, "y": 100, "w": 140, "h": 70, "rot_deg": 0, "asset": null},
+        {"id": "chest-1", "kind": "chest", "label": "Iron-banded chest", "x": 450, "y": 100, "w": 40, "h": 30, "rot_deg": 0, "asset": null},
+        {"id": "barrel-1", "kind": "barrel", "label": "Barrel", "x": 580, "y": 110, "w": 30, "h": 30, "rot_deg": 15, "asset": null}
+      ]
+    }
+  ],
+  "art": {"map": null, "layers": []},
+  "meta": {"seed": 7, "generator": "hand-written", "brief": null, "created": "2026-11-28"}
+}

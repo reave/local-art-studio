@@ -1,0 +1,359 @@
+{
+ "1": {
+  "class_type": "CheckpointLoaderSimple",
+  "_meta": {
+   "title": "Checkpoint"
+  },
+  "inputs": {
+   "ckpt_name": "sd_xl_base_1.0.safetensors"
+  }
+ },
+ "2": {
+  "class_type": "CLIPTextEncode",
+  "_meta": {
+   "title": "Positive"
+  },
+  "inputs": {
+   "clip": [
+    "1",
+    1
+   ],
+   "text": "a castle"
+  }
+ },
+ "3": {
+  "class_type": "CLIPTextEncode",
+  "_meta": {
+   "title": "Negative"
+  },
+  "inputs": {
+   "clip": [
+    "1",
+    1
+   ],
+   "text": "blurry"
+  }
+ },
+ "100": {
+  "class_type": "LoadImage",
+  "_meta": {
+   "title": "Control image 0"
+  },
+  "inputs": {
+   "image": "c.png"
+  }
+ },
+ "110": {
+  "class_type": "ControlNetLoader",
+  "_meta": {
+   "title": "ControlNet 0"
+  },
+  "inputs": {
+   "control_net_name": "xinsir-controlnet-depth-sdxl-1.0.safetensors"
+  }
+ },
+ "130": {
+  "class_type": "ControlNetApplyAdvanced",
+  "_meta": {
+   "title": "Apply ControlNet 0"
+  },
+  "inputs": {
+   "positive": [
+    "2",
+    0
+   ],
+   "negative": [
+    "3",
+    0
+   ],
+   "control_net": [
+    "110",
+    0
+   ],
+   "image": [
+    "100",
+    0
+   ],
+   "strength": 0.6,
+   "start_percent": 0.0,
+   "end_percent": 0.6,
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "40": {
+  "class_type": "LoadImage",
+  "_meta": {
+   "title": "Init"
+  },
+  "inputs": {
+   "image": "i.png"
+  }
+ },
+ "41": {
+  "class_type": "ImageScale",
+  "_meta": {
+   "title": "Init to canvas"
+  },
+  "inputs": {
+   "image": [
+    "40",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "width": 1024,
+   "height": 1024,
+   "crop": "center"
+  }
+ },
+ "45": {
+  "class_type": "VAEEncode",
+  "_meta": {
+   "title": "Encode init"
+  },
+  "inputs": {
+   "pixels": [
+    "41",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "46": {
+  "class_type": "LoadImage",
+  "_meta": {
+   "title": "Mask"
+  },
+  "inputs": {
+   "image": "m.png"
+  }
+ },
+ "47": {
+  "class_type": "ImageScale",
+  "_meta": {
+   "title": "Mask to canvas"
+  },
+  "inputs": {
+   "image": [
+    "46",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "width": 1024,
+   "height": 1024,
+   "crop": "center"
+  }
+ },
+ "48": {
+  "class_type": "ImageToMask",
+  "_meta": {
+   "title": "Mask from red"
+  },
+  "inputs": {
+   "image": [
+    "47",
+    0
+   ],
+   "channel": "red"
+  }
+ },
+ "49": {
+  "class_type": "SetLatentNoiseMask",
+  "_meta": {
+   "title": "Masked latent"
+  },
+  "inputs": {
+   "samples": [
+    "45",
+    0
+   ],
+   "mask": [
+    "48",
+    0
+   ]
+  }
+ },
+ "6": {
+  "class_type": "KSampler",
+  "_meta": {
+   "title": "Base pass"
+  },
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "positive": [
+    "130",
+    0
+   ],
+   "negative": [
+    "130",
+    1
+   ],
+   "latent_image": [
+    "49",
+    0
+   ],
+   "seed": 7,
+   "steps": 30,
+   "cfg": 6.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 1.0
+  }
+ },
+ "7": {
+  "class_type": "VAEDecode",
+  "_meta": {
+   "title": "Decode"
+  },
+  "inputs": {
+   "samples": [
+    "6",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "30": {
+  "class_type": "ImageScaleBy",
+  "_meta": {
+   "title": "Upscale"
+  },
+  "inputs": {
+   "image": [
+    "7",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "scale_by": 1.5
+  }
+ },
+ "31": {
+  "class_type": "VAEEncode",
+  "_meta": {
+   "title": "Encode upscaled"
+  },
+  "inputs": {
+   "pixels": [
+    "30",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "34": {
+  "class_type": "ImageScaleBy",
+  "_meta": {
+   "title": "Mask to hi-res"
+  },
+  "inputs": {
+   "image": [
+    "47",
+    0
+   ],
+   "upscale_method": "lanczos",
+   "scale_by": 1.5
+  }
+ },
+ "35": {
+  "class_type": "ImageToMask",
+  "_meta": {
+   "title": "Hi-res mask from red"
+  },
+  "inputs": {
+   "image": [
+    "34",
+    0
+   ],
+   "channel": "red"
+  }
+ },
+ "36": {
+  "class_type": "SetLatentNoiseMask",
+  "_meta": {
+   "title": "Masked hi-res latent"
+  },
+  "inputs": {
+   "samples": [
+    "31",
+    0
+   ],
+   "mask": [
+    "35",
+    0
+   ]
+  }
+ },
+ "32": {
+  "class_type": "KSampler",
+  "_meta": {
+   "title": "Hi-res pass"
+  },
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "positive": [
+    "2",
+    0
+   ],
+   "negative": [
+    "3",
+    0
+   ],
+   "latent_image": [
+    "36",
+    0
+   ],
+   "seed": 7,
+   "steps": 24,
+   "cfg": 6.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 0.4
+  }
+ },
+ "33": {
+  "class_type": "VAEDecode",
+  "_meta": {
+   "title": "Decode hi-res"
+  },
+  "inputs": {
+   "samples": [
+    "32",
+    0
+   ],
+   "vae": [
+    "1",
+    2
+   ]
+  }
+ },
+ "8": {
+  "class_type": "SaveImage",
+  "_meta": {
+   "title": "Save"
+  },
+  "inputs": {
+   "images": [
+    "33",
+    0
+   ],
+   "filename_prefix": "claude/image"
+  }
+ }
+}

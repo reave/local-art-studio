@@ -1,0 +1,9 @@
+{
+  "python": "<stack>\\ComfyUI_windows_portable\\python_embeded\\python.exe",
+  "art_skill_dir": null,
+  "blender": null,
+  "default_grid": { "type": "square", "px": 70 },
+  "platforms": ["foundry"],
+  "style_defaults": { "tabletop-map": "sdxl_base", "tabletop-map-loras": [] },
+  "rules": ["A standing rule, in your own words"]
+}

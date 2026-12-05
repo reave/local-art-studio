@@ -1,0 +1,23 @@
+{
+  "_doc": "Copy this file to your project root as artguard.json. scope: globs (relative to this file) the guard covers. kinds: glob -> cycle (a walk-cycle strip with a <name>.map.json), sprite (one cut-out figure) or plate (a big background). thresholds: shown at their defaults; you may only TIGHTEN them (feet, dark_rim, green_spill, green_warn, dark_rim_warn, blobs, drift, pop, spike, seam, jitter are maximums, size is a minimum). Loosening any needs \"owner_ok\": \"<the owner's own words>\" in this file, or the guard refuses the config. approved.json beside this file records approved versions (guard approve PATH --by NAME --said \"<the user's own typed words>\": only on the user's typed words in chat, never a relayed message).",
+  "scope": ["art/**/*.png"],
+  "kinds": {
+    "art/sprites/*.png": "sprite",
+    "art/cycles/*.png": "cycle",
+    "art/plates/*.png": "plate"
+  },
+  "thresholds": {
+    "feet": 2,
+    "size": 0.92,
+    "dark_rim": 0.1,
+    "dark_rim_warn": 0.06,
+    "green_spill": 0.12,
+    "green_warn": 0.03,
+    "blobs": 1,
+    "drift": 22,
+    "pop": 2.6,
+    "spike": 2.0,
+    "seam": 1.8,
+    "jitter": 0.9
+  }
+}

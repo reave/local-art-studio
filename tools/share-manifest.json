@@ -1,0 +1,43 @@
+{
+  "packages": {
+    "friend": {
+      "skills": [
+        "local-ai-art",
+        "tabletop-maps"
+      ]
+    },
+    "full": {
+      "skills": [
+        "local-ai-art",
+        "tabletop-maps",
+        "wallpaper-engine-builder"
+      ],
+      "description": "Free local AI art (images, clips, 3D, LoRAs), tabletop RPG maps and assets, and Wallpaper Engine web wallpapers, on your own NVIDIA GPU with ComfyUI."
+    }
+  },
+  "claude_ai_descriptions": {
+    "local-ai-art": "Generate and animate art free on your own NVIDIA GPU with local ComfyUI (Windows): images, sprites, cut-outs, upscales, 3D, loops, a LoRA for consistent characters. Use whenever someone needs art.",
+    "tabletop-maps": "Make tabletop RPG battle maps and tokens free (Windows): square or hex grids, props, walls, lights, exports for Foundry, Roll20, TaleSpire and other VTT. Use whenever someone wants a D&D battle map.",
+    "wallpaper-engine-builder": "Build a Wallpaper Engine web wallpaper (HTML + WebGL2): animated, interactive, audio-reactive or multi-monitor, with install, undo and testing. Use whenever someone wants one made or fixed."
+  },
+  "root_files": [
+    "README.md",
+    "INSTALL.md",
+    "THIRD-PARTY.md",
+    "LICENSE",
+    "LICENSE.md",
+    "LICENSE.txt"
+  ],
+  "exclude_globs": [
+    "__pycache__",
+    "*.pyc"
+  ],
+  "plugin": {
+    "name": "local-art-studio",
+    "description": "Free local AI art (anime and painterly images, short clips, 3D, LoRAs) and tabletop RPG maps and assets, generated on your own NVIDIA GPU with ComfyUI.",
+    "marketplace_owner": "reave"
+  },
+  "public_names": [
+    "reave"
+  ]
+}
