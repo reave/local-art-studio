@@ -2482,9 +2482,13 @@ def _utf8_streams():
                 pass
 
 
+# Stands in for a default that comes from the profile, which main() loads only after parsing,
+# so --help works on a PC that is not set up yet.
+_FROM_PROFILE = object()
+
+
 def main(argv=None):
     _utf8_streams()
-    init()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("status").set_defaults(fn=cmd_status)
@@ -2511,7 +2515,7 @@ def main(argv=None):
                             "yes is refused (exit 5) before anything is submitted. Default: non-commercial")
 
     def common(p, img=False):
-        p.add_argument("--out", default=DEFAULT_OUT, help="folder to copy results into")
+        p.add_argument("--out", default=_FROM_PROFILE, help="folder to copy results into (default: the stack's outputs folder)")
         p.add_argument("--name", default="", help="filename prefix for the copied results")
         p.add_argument("--seed", type=int, default=int(time.time()) % 10**9)
         if img:
@@ -2550,7 +2554,7 @@ def main(argv=None):
     p.add_argument("--frames", type=int, default=81, help="81 = 5 s at 16 fps")
     p.add_argument("--fps", type=int, default=16)
     p.add_argument("--size", default=None, help="WxH; default keeps the image aspect at ~--area pixels")
-    p.add_argument("--area", type=int, default=int(CONFIG.get("video_area") or 720 * 720),
+    p.add_argument("--area", type=int, default=_FROM_PROFILE,
                    help="target pixels per frame; default comes from the install tier")
     p.add_argument("--no-static-camera", dest="static_camera", action="store_false")
     p.add_argument("--no-polish", action="store_true")
@@ -2813,6 +2817,11 @@ def main(argv=None):
     p.set_defaults(fn=cmd_license)
 
     a = ap.parse_args(argv)
+    init()
+    if getattr(a, "out", None) is _FROM_PROFILE:
+        a.out = DEFAULT_OUT
+    if getattr(a, "area", None) is _FROM_PROFILE:
+        a.area = int(CONFIG.get("video_area") or 720 * 720)
     a.fn(a)
 
 
