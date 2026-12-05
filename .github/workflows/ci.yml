@@ -20,6 +20,7 @@ jobs:
         shell: pwsh
         run: |
           Install-Module Pester -MinimumVersion 5.0 -Force -SkipPublisherCheck -Scope CurrentUser
+          $ErrorActionPreference = 'Continue'  # match a user's session; see the 5.1 step
           $r = Invoke-Pester tests -PassThru -Output Normal
           if ($r.FailedCount -gt 0) { exit 1 }
       - name: Pester (Windows PowerShell 5.1)
@@ -27,5 +28,9 @@ jobs:
         run: |
           Install-Module Pester -MinimumVersion 5.0 -Force -SkipPublisherCheck -Scope CurrentUser
           Import-Module Pester -MinimumVersion 5.0
+          # GitHub starts every powershell/pwsh step with $ErrorActionPreference = 'stop'. Under 5.1 that turns
+          # each stderr line of a native command run with 2>&1 into a terminating error, which a user's session
+          # (Continue) never does, so run the tests the way the scripts are actually used.
+          $ErrorActionPreference = 'Continue'
           $r = Invoke-Pester tests -PassThru -Output Normal
           if ($r.FailedCount -gt 0) { exit 1 }
