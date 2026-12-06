@@ -1,0 +1,99 @@
+name: Bug
+description: Something in a skill or its scripts doesn't work as documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Before you paste any output, **remove personal details**: your Windows user name in paths (write `<user>` instead), drive and folder names you'd rather not share, and project names. Never paste licence keys, tokens or the contents of your profile JSON.
+
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Which part?
+      options:
+        - local-ai-art
+        - tabletop-maps
+        - wallpaper-engine-builder
+        - Installing or setting up (plugin, zips, Install-Stack)
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From `.claude-plugin/plugin.json`, or the release zip's name (for example 0.5.0).
+      placeholder: 0.5.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Claude Code plugin marketplace
+        - Release zip (local-art-studio or local-art-studio-full)
+        - claude.ai skill zip
+        - Git clone
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you asked for or ran, and what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact command (for example `comfy.ps1 txt2img ...`) or the request you gave Claude, step by step.
+      placeholder: |
+        1. Run `...`
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error
+      description: The relevant output, including the exit code if a script printed one. Personal details removed, please.
+      render: text
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, PowerShell version (`$PSVersionTable.PSVersion`), GPU and VRAM for local-ai-art, whether ComfyUI was running, and the Wallpaper Engine version for the wallpaper skill.
+      placeholder: |
+        Windows 11 24H2
+        PowerShell 7.5
+        GPU: 16 GB
+        ComfyUI running: yes
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the existing issues for this bug.
+          required: true
+        - label: I removed personal details (user name, paths, project names, keys) from everything above.
+          required: true

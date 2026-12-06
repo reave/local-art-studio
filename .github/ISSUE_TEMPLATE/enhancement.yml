@@ -1,0 +1,59 @@
+name: Enhancement Request
+description: Suggest a new feature or an improvement to a skill.
+title: "[Enhancement]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Telling us what you're trying to make, and why, helps more than a finished design.
+
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Which part?
+      options:
+        - local-ai-art
+        - tabletop-maps
+        - wallpaper-engine-builder
+        - Installing or setting up (plugin, zips, Install-Stack)
+        - Something new
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The result you want and what gets in the way today.
+      placeholder: When I make a hex map for a cave level, I want ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+      description: How it could work. A command, an option or a request to Claude is fine.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried instead?
+      description: Workarounds, other tools, or options you considered.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Examples, sketches or links. Leave out personal details and art you don't have the rights to share.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the existing issues for this request.
+          required: true
