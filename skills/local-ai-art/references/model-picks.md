@@ -4,6 +4,16 @@ Checked on 2026-11-27 against the Hugging Face API (`/api/models/<repo>` and `/t
 
 The rule for every default: the licence must let the user sell or publish what the model makes (`commercial_output: "yes"`). Anything else stays out of the defaults and needs the user's OK through `comfy license accept <id>`.
 
+## Contents
+
+- paint: one SDXL-class checkpoint for painterly fantasy and top-down scenes
+- control: SDXL ControlNets
+- upscale
+- cutout: background removal
+- image3d: image-to-3D with ComfyUI's native TRELLIS.2
+- ControlNets for NoobAI
+- Sampling defaults
+
 ## paint: one SDXL-class checkpoint for painterly fantasy and top-down scenes
 
 Default: **SDXL 1.0 base** (`stabilityai/stable-diffusion-xl-base-1.0`, file `sd_xl_base_1.0.safetensors`, 6.94 GB, sha256 `31e35c80…`, repo revision `46216598`).

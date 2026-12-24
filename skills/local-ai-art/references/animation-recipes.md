@@ -2,6 +2,16 @@
 
 Clips, seamless loops, walk-cycle strips and the asset guard that keeps a good strip from regressing. `<comfy>` is the launcher (`comfy.ps1`). Prompting basics are in SKILL.md ("Prompting" and "Loops"); this file has the numbers and the techniques around them.
 
+## Contents
+
+- Wan or AnimeGen
+- Prompt rules
+- Seamless loops
+- Walk cycles: `cut-cycle`
+- The guarded walk-strip sequence
+- Techniques that avoid the usual faults
+- The asset guard
+
 ## Wan or AnimeGen
 
 | | Wan 2.2 (`--model wan`, default) | AnimeGen (`--model animegen`) |

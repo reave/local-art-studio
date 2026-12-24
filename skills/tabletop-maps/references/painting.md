@@ -19,6 +19,17 @@ painting: material colours, thin grid lines, thick black walls, doors brown, win
 dashed, terrain walls green, lights as yellow dots with a translucent radius, and prop boxes with labels. A map
 whose long side is over 2048 px is drawn scaled down to fit; the command says so.
 
+## Contents
+
+- Segmentation palette
+- How `paint` works
+- One look across tiles (the first pass)
+- Modes and denoise
+- Prompts
+- Guide strengths and what drifts
+- The wall check
+- When walls drift
+
 ## Segmentation palette
 
 `seg_color` in `assets/materials.json` is the colour of the nearest class in the ADE20K 150-class palette that

@@ -2,6 +2,22 @@
 
 A LoRA is a small add-on file that teaches a base model one subject: a character, an outfit, an object or a house style. Training one on this PC is free, takes about half an hour of GPU time per LoRA, and then `--lora NAME` keeps that subject on-model in every later image. This page is the whole recipe: when to train, how to build the training set, the settings, the checks before and after, and the licence rules. Numbers marked "from earlier use" (set sizes, the expansion mix, the gate test, time per LoRA) come from past runs by people using this recipe, not from anything this tool measures; the defaults in the tables (settings, floors, caps) are what the code does. Every command takes `-h`; `<comfy>` is the launcher and `<stack>` is the stack folder from the profile (`stack_dir`). The examples use a made-up character called "hero" with the trigger word `zk_hero`.
 
+## Contents
+
+- When to use a LoRA
+- Kinds, and what not to train
+- The order of work
+- Check the set-up first
+- Common mistakes
+- Before training
+- Settings
+- Time
+- Running training
+- Eval, pick and use
+- Licences
+- Incidents, as rules
+- Where things are
+
 ## When to use a LoRA
 
 Try the cheap tools first. A LoRA is for the case where those did not hold the subject.

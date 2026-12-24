@@ -4,6 +4,14 @@ Where this comes from: a study of seven popular Workshop wallpapers (five Scene 
 RePKG, two Web wallpapers), then eleven techniques built and shipped in one of the reference project's
 scenes. Everything here is plain WebGL2 plus local art work; nothing needs a paid tool.
 
+## Contents
+
+- The finding
+- The eleven techniques (all approved and shipped)
+- Building a rig
+- Fixing frame jumps in a strip without regenerating
+- Generation settings that keep motion smooth (local stack)
+
 ## The finding
 
 The smooth wallpapers never animate a character with generated frames. They move **one still image**

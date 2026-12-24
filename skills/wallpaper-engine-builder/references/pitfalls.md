@@ -2,6 +2,13 @@
 
 Check this list before you call anything done. Format: what went wrong → what fixed it.
 
+## Contents
+
+- Art and composition
+- Regression guard
+- Engine
+- Process
+
 ## Art and composition
 
 - **Walkers trading places with a doppelganger**: two separately generated stride frames never match →

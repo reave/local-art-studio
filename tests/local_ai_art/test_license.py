@@ -175,3 +175,16 @@ def test_alias_workflow_exits_5_until_accepted(capsys):
     assert e.value.code == 5
     assert "comfy license accept dinov3_vitl" in capsys.readouterr().err
     comfy.check_workflow_licenses(wf, {"licenses_accepted": {"dinov3_vitl": "2026-11-27"}}, MANIFEST)
+
+
+@pytest.mark.parametrize("node", [
+    {"class_type": "Any Checkpoint Picker", "inputs": {"ckpt": "NoobAI-XL-v1.1.safetensors"}},  # no "Load" in the name
+    {"class_type": "Multi Loader", "inputs": {"slots": [{"file": "SDXL\\noobai-xl-v1.1.safetensors"}]}},  # nested, other case
+])
+def test_run_detects_a_restricted_checkpoint_in_a_custom_node(node):
+    assert comfy.models_in_workflow({"1": node}, MANIFEST) == ["noobai"]
+
+
+def test_every_downloaded_model_has_a_sha256():
+    assert [m["id"] for m in MANIFEST["models"] if not m.get("manual_download") and not m.get("sha256")] == []
+    assert all(b.get("sha256") for b in MANIFEST["comfyui"]["builds"].values())

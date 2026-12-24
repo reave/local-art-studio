@@ -2,6 +2,14 @@
 
 A brief is a short file that says what art to make. Other skills (a tabletop skill, or any other skill that calls local-ai-art) and the user write one. Claude reads it and runs the commands in SKILL.md. No command reads a brief: the table below is how Claude turns one into commands. If a field is missing, use the default in the table and say so in the report. Ask only when a missing field would change the licence or the cost (for example `commercial`).
 
+## Contents
+
+- Two ways to write it
+- Fields
+- How `use` picks the recipe and the model
+- One example per use
+- What Claude reports back
+
 ## Two ways to write it
 
 **JSON.** A `.json` file with one object:

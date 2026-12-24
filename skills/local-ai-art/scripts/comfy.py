@@ -140,17 +140,9 @@ def require_license(model_id, cfg, manifest):
     sys.exit(5)
 
 
-# Loader nodes and the inputs that name a model file. Nodes not listed here but with "Load" in their
-# class_type (custom loaders) have every string input checked against the catalogue file names.
-LOADER_INPUTS = {
-    "CheckpointLoaderSimple": ("ckpt_name",), "CheckpointLoader": ("ckpt_name",),
-    "ImageOnlyCheckpointLoader": ("ckpt_name",), "UNETLoader": ("unet_name",),
-    "ControlNetLoader": ("control_net_name",), "DiffControlNetLoader": ("control_net_name",),
-    "CLIPLoader": ("clip_name",), "DualCLIPLoader": ("clip_name1", "clip_name2"),
-    "TripleCLIPLoader": ("clip_name1", "clip_name2", "clip_name3"), "QuadrupleCLIPLoader":
-    ("clip_name1", "clip_name2", "clip_name3", "clip_name4"), "CLIPVisionLoader": ("clip_name",),
-    "VAELoader": ("vae_name",), "UpscaleModelLoader": ("model_name",),
-}
+WEIGHTS_EXT = (".safetensors", ".sft", ".ckpt", ".pt", ".pth", ".bin", ".gguf")
+# Inputs of a LoRA node that name something else than its LoRA.
+NOT_LORA_KEY = re.compile("ckpt|checkpoint|unet|vae|clip|control|diffusion", re.IGNORECASE)
 
 
 def _file_name(value):
@@ -169,27 +161,46 @@ def catalogue_file_names(manifest):
     return by_file
 
 
-def models_in_workflow(wf, manifest):
-    """Catalogue ids of the model files a workflow's loader nodes name, matched by file name (or alias)."""
-    by_file = catalogue_file_names(manifest)
-    found = []
+def _input_strings(value, key=""):
+    """(key, string) for every string in a node's inputs, however deep: custom loaders nest file names in objects
+    and lists ({"lora_1": {"on": true, "lora": "x.safetensors"}}). An entry switched off ("on": false) is not loaded,
+    so it is left out."""
+    if isinstance(value, str):
+        yield key, value
+    elif isinstance(value, dict):
+        if value.get("on") is not False:
+            for k, v in value.items():
+                yield from _input_strings(v, str(k))
+    elif isinstance(value, list):
+        for v in value:
+            yield from _input_strings(v, key)
+
+
+def _node_strings(wf):
+    """(class_type, key, string) for each node of an API-format workflow. Prompt nodes only hold text."""
     for node in wf.values():
-        if not isinstance(node, dict):
-            continue
-        ct, inputs = str(node.get("class_type", "")), node.get("inputs") or {}
-        if ct in LOADER_INPUTS:
-            keys = LOADER_INPUTS[ct]
-        elif ct.startswith("LoraLoader"):
-            keys = ("lora_name",)
-        elif "Load" in ct:
-            keys = tuple(inputs)
-        else:
-            continue
-        for k in keys:
-            v = inputs.get(k)
-            mid = by_file.get(_file_name(v)) if isinstance(v, str) else None
-            if mid and mid not in found:
-                found.append(mid)
+        if isinstance(node, dict):
+            ct = str(node.get("class_type", ""))
+            if not ct.startswith("CLIPTextEncode"):
+                for key, v in _input_strings(node.get("inputs") or {}):
+                    yield ct, key, v
+
+
+def models_in_workflow(wf, manifest):
+    """Catalogue ids of the model files a workflow names in any node, matched by file name (or alias)."""
+    by_file = {name.lower(): mid for name, mid in catalogue_file_names(manifest).items()}
+    return list(dict.fromkeys(by_file[f] for f in (_file_name(v).lower() for _, _, v in _node_strings(wf)) if f in by_file))
+
+
+def loras_in_workflow(wf):
+    """The LoRA files a workflow names: a LoraLoader's lora_name, and in any other node a weights file under a key that
+    says lora, or in a node whose class says LoRA."""
+    found = []
+    for ct, key, v in _node_strings(wf):
+        core = ct.startswith("LoraLoader") and key == "lora_name"
+        named = "lora" in key.lower() or ("lora" in ct.lower() and not NOT_LORA_KEY.search(key))
+        if (core or (named and v.lower().endswith(WEIGHTS_EXT))) and v not in found:
+            found.append(v)
     return found
 
 
@@ -211,14 +222,11 @@ def require_lora_licenses(lora, cfg, manifest):
 
 
 def check_workflow_loras(wf, cfg, manifest):
-    """A LoraLoader file that is not a catalogue file must be a registered LoRA (comfy lora register), else exit 5.
-    Catalogue LoRAs (the Wan speed LoRAs) are mapped by file name in models_in_workflow."""
-    by_file = catalogue_file_names(manifest)
-    for node in wf.values():
-        if not isinstance(node, dict) or not str(node.get("class_type", "")).startswith("LoraLoader"):
-            continue
-        v = (node.get("inputs") or {}).get("lora_name")
-        if not isinstance(v, str) or _file_name(v) in by_file:
+    """A LoRA file that is not a catalogue file must be a registered LoRA (comfy lora register), else exit 5, whichever
+    node loads it. Catalogue LoRAs (the Wan speed LoRAs) are mapped by file name in models_in_workflow."""
+    by_file = {name.lower() for name in catalogue_file_names(manifest)}
+    for v in loras_in_workflow(wf):
+        if _file_name(v).lower() in by_file:
             continue
         registry = _registry(cfg)
         try:
@@ -923,6 +931,18 @@ def listen_warning(launch_args):
             "so other devices on the network can reach it. Remove --listen from launch_args to keep it on this PC.")
 
 
+def offline_args(cfg, comfy_dir):
+    """["--offline"] when this ComfyUI knows the flag: its page then can't reach the internet and the paid partner nodes
+    are not loaded. [] for an older ComfyUI (it would refuse to start), or with "offline": false in the profile."""
+    if cfg.get("offline") is False or "--offline" in [str(x) for x in (cfg.get("launch_args") or [])]:
+        return []
+    try:
+        with open(os.path.join(comfy_dir, "comfy", "cli_args.py"), encoding="utf-8", errors="replace") as f:
+            return ["--offline"] if re.search(r"""["']--offline["']""", f.read()) else []
+    except OSError:
+        return []
+
+
 def cmd_start(a):
     if is_up():
         print("ComfyUI is already running at", BASE)
@@ -934,7 +954,7 @@ def cmd_start(a):
     # output hangs forever: ComfyUI inherits the pipe, so the caller never sees EOF.)
     cwd = os.path.dirname(COMFY)  # the portable build's root is the folder above ComfyUI
     args = [PYTHON, "-s", MAIN_PY, "--windows-standalone-build", "--listen", "127.0.0.1", "--port", str(PORT),
-            "--disable-auto-launch"] + [str(x) for x in (CONFIG.get("launch_args") or [])]
+            "--disable-auto-launch"] + offline_args(CONFIG, COMFY) + [str(x) for x in (CONFIG.get("launch_args") or [])]
     os.makedirs(LOGS, exist_ok=True)
     err_log = os.path.join(LOGS, "comfyui.err.log")
     with open(os.path.join(LOGS, "comfyui.log"), "wb") as out, open(err_log, "wb") as err:
@@ -967,6 +987,66 @@ def cmd_free(a):
     s = call("/system_stats", timeout=30)
     for d in s.get("devices", []):
         print(f"{d['name']}: {d['vram_free'] / 2**30:.1f} GB free of {d['vram_total'] / 2**30:.1f} GB")
+
+
+def leftovers(comfy_dir, days, now=None):
+    """Files this skill left in ComfyUI's own folders: {folder: [(path, bytes)]} for input\\claude (copies of the images
+    it was given) and output\\claude (originals of results that were already copied to --out), older than `days`.
+    Links are not followed, and a folder that points outside ComfyUI is left alone."""
+    limit = (time.time() if now is None else now) - days * 86400
+    home = os.path.realpath(comfy_dir)
+    found = {}
+    for sub in ("input", "output"):
+        root = os.path.join(comfy_dir, sub, "claude")
+        if not os.path.isdir(root):
+            continue
+        if os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.join(home, sub, "claude")):
+            print(f"{root} is a link to another place: left alone", file=sys.stderr)
+            continue
+        files = []
+        for folder, _, names in os.walk(root):
+            for p in (os.path.join(folder, n) for n in sorted(names)):
+                if os.path.normcase(os.path.realpath(p)) != os.path.normcase(
+                        os.path.join(home, os.path.relpath(p, comfy_dir))):
+                    continue
+                st = os.stat(p)
+                if st.st_mtime < limit:
+                    files.append((p, st.st_size))
+        found[root] = files
+    return found
+
+
+def cmd_clean(a):
+    """List what this skill left in ComfyUI's input and output folders; --yes deletes it."""
+    if a.days < 1:  # a batch stages its guides up front, so a fresh file may belong to a job still to come
+        sys.exit("--days must be 1 or more: newer files may belong to a job that is still running")
+    found = leftovers(COMFY, a.days)
+    files = [f for fs in found.values() for f in fs]
+    for root, fs in found.items():
+        print(f"{root}: {len(fs)} file(s), {sum(b for _, b in fs) / 2**20:.1f} MB older than {a.days:g} day(s)")
+        for p, b in fs if a.list else []:
+            print(f"  {os.path.relpath(p, root)}  {b / 2**20:.1f} MB")
+    if not files:
+        print("nothing to clean")
+        return
+    if not a.yes:
+        print("nothing deleted. A result whose copy was since moved or deleted exists only here. "
+              "To delete these files: comfy clean --yes")
+        return
+    if is_up():
+        q = call("/queue", timeout=30)
+        if q.get("queue_running") or q.get("queue_pending"):
+            sys.exit("A job is running or queued (maybe another session's). Wait for it, then run clean.")
+    failed = 0
+    for p, _ in files:
+        try:
+            os.remove(p)
+        except OSError as e:
+            failed += 1
+            print(f"could not delete {p}: {e}", file=sys.stderr)
+    print(f"deleted {len(files) - failed} file(s)")
+    if failed:
+        sys.exit(1)
 
 
 def listening_pids(port):
@@ -2514,6 +2594,11 @@ def main(argv=None):
     sp.add_parser("status").set_defaults(fn=cmd_status)
     sp.add_parser("start").set_defaults(fn=cmd_start)
     sp.add_parser("free", help="unload models from GPU memory").set_defaults(fn=cmd_free)
+    p = sp.add_parser("clean", help="list the copies this skill left in ComfyUI's input and output folders (--yes deletes)")
+    p.add_argument("--days", type=float, default=7, help="only files older than this many days (default 7, at least 1)")
+    p.add_argument("--list", action="store_true", help="name every file, not just the totals")
+    p.add_argument("--yes", action="store_true", help="delete them (only after the user saw the list and agreed)")
+    p.set_defaults(fn=cmd_clean)
     p = sp.add_parser("stop", help="stop ComfyUI (refuses while jobs are running or queued)")
     p.add_argument("--force", action="store_true", help="stop even with jobs running or queued (they are lost)")
     p.set_defaults(fn=cmd_stop)

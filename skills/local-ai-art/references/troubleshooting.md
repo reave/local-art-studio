@@ -2,6 +2,29 @@
 
 Logs: `<stack>\logs\comfyui.err.log` (ComfyUI writes almost everything to stderr) and `comfyui.log`. The profile is `~/.claude/local-art-studio/local-ai-art.json` (or `$LOCAL_ART_STUDIO_HOME\local-ai-art.json`).
 
+## Contents
+
+- Exit code 5: "model <id> uses licence ..."
+- "not set up on this PC yet" (exit code 2)
+- Profile missing or wrong after a move
+- ComfyUI won't start / `start` times out
+- `stop` says ComfyUI is STILL running, or can't find its process
+- `status` says busy / requests time out
+- Out of memory (CUDA OOM or the process dies)
+- "ComfyUI rejected the workflow (400)"
+- Exit code 3, 6, 7 or 8
+- LoRA training and use
+- `--guard` says REJECTED (exit code 1)
+- `cut-cycle` or `loop-repick` can't cut the clip
+- `repaint` died half-way
+- `batch` stopped, or a job failed
+- Black, grey or noisy images
+- Video comes out frozen
+- Extra limbs / identity drift in video
+- Updating ComfyUI
+- Adding a model
+- comfy-mcp
+
 ## Exit code 5: "model <id> uses licence ..."
 The command needs a catalogue model whose outputs aren't plainly commercial-OK (NoobAI-XL for `txt2img`/`img2img`, and for `repaint`, `repaint-sprite` and `batch` jobs that fall back to it, DreamShaper XL Lightning, the DINOv3 encoder for 3D, or any of these inside a `run` workflow), and the user hasn't accepted its licence. Nothing ran and nothing was swapped.
 - Tell the user what the message says: the model, its licence, the summary and the link. Ask whether they accept it.

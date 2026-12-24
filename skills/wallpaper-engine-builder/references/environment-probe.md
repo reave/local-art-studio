@@ -14,6 +14,14 @@ CDP reader, and the probe page in a test browser with a fake Wallpaper Engine AP
 yet run inside Wallpaper Engine itself; the older, smaller project probe it extends (built for the reference
 project) has, and its readings are under "Observed" below.
 
+## Contents
+
+- Value matrix
+- What a web wallpaper cannot reach at all
+- Reading the probe
+- Example: what a staggered multi-screen desk reported
+- Setup sheet template (keep in the project, e.g. `docs/setup.md`)
+
 ## Value matrix
 
 | Value | Source | Notes |

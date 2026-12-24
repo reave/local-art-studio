@@ -22,6 +22,12 @@ where `screen` is that screen's rect in the profile's `span.screens` (or Get-Wal
 then add the offset above), or a cursor readout you add to the harness, which reads span coordinates
 directly.
 
+## Contents
+
+- Format (format 1)
+- Projection
+- Measuring procedure
+
 ## Format (format 1)
 
 | Key | What | Measure it from |

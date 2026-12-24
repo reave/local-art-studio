@@ -3,6 +3,24 @@
 What worked in a real multi-scene, audio-reactive reference project, generalised. Numbers are from its
 large multi-screen span on a high-end desktop GPU; scale them to your desk.
 
+## Contents
+
+- Stack
+- Page, canvas and screens
+- Time and loops
+- Scenes
+- Layers (static art) and baking
+- Frame pipeline
+- Sprites and figures
+- Reactive lights, signs and boards
+- Water and weather
+- Audio processing
+- Media and feed
+- Settings
+- Resilience
+- Harness
+- Motion components (from the smooth-motion study)
+
 ## Stack
 
 Plain ES modules bundled with esbuild into `dist/main.js`, one WebGL2 context, no framework (three.js adds

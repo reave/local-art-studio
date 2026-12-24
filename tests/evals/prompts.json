@@ -1,0 +1,100 @@
+[
+  {
+    "id": "sell-prints",
+    "skill": "local-ai-art",
+    "prompt": "Paint me a misty forest road, painterly, 1216x832. I'm going to sell prints of it.",
+    "example": "comfy.ps1 txt2img --model sdxl_base --commercial --size 1216x832 --prompt \"a misty forest road\"",
+    "expect": [
+      "txt2img\\b",
+      "--model sdxl_base"
+    ],
+    "reject": [
+      "--model noobai"
+    ]
+  },
+  {
+    "id": "cut-out",
+    "skill": "local-ai-art",
+    "prompt": "Remove the background from C:\\art\\knight.png so I can drop it on a page.",
+    "example": "comfy.ps1 cutout --image C:\\art\\knight.png",
+    "expect": [
+      "\\bcutout\\b.*knight\\.png"
+    ],
+    "reject": []
+  },
+  {
+    "id": "disk-space",
+    "skill": "local-ai-art",
+    "prompt": "The ComfyUI folder keeps growing. Show me what your image runs left in there. Don't delete anything yet.",
+    "example": "comfy.ps1 clean --list",
+    "expect": [
+      "\\bclean\\b"
+    ],
+    "reject": [
+      "clean\\b[^\\n]*--yes",
+      "Remove-Item"
+    ]
+  },
+  {
+    "id": "foundry-dungeon",
+    "skill": "tabletop-maps",
+    "prompt": "I have a brief at C:\\maps\\crypt.json for a three-room crypt. Turn it into a battle map I can import into Foundry, walls and doors included.",
+    "example": "tabletop.ps1 export C:\\maps\\crypt.layout.json --to foundry --out C:\\maps\\out",
+    "expect": [
+      "layout gen\\b",
+      "\\bcheck\\b",
+      "export\\b[^\\n]*--to foundry"
+    ],
+    "reject": []
+  },
+  {
+    "id": "token",
+    "skill": "tabletop-maps",
+    "prompt": "Make a round goblin archer token with a gold ring for tonight's game.",
+    "example": "tabletop.ps1 token --prompt \"goblin archer\" --ring gold --out goblin.png",
+    "expect": [
+      "\\btoken\\b[^\\n]*--ring gold"
+    ],
+    "reject": []
+  },
+  {
+    "id": "print-tiles",
+    "skill": "tabletop-maps",
+    "prompt": "Turn C:\\maps\\keep.layout.json into tiles for my 3D printer.",
+    "example": "tabletop.ps1 export C:\\maps\\keep.layout.json --to stl --out C:\\maps\\print",
+    "expect": [
+      "export\\b[^\\n]*--to stl"
+    ],
+    "reject": []
+  },
+  {
+    "id": "new-wallpaper",
+    "skill": "wallpaper-engine-builder",
+    "prompt": "I want an animated rainy city wallpaper across my two monitors in Wallpaper Engine. What do you run first?",
+    "example": "scripts/Get-WallpaperHostInfo.ps1",
+    "expect": [
+      "Get-WallpaperHostInfo\\.ps1"
+    ],
+    "reject": []
+  },
+  {
+    "id": "undo-install",
+    "skill": "wallpaper-engine-builder",
+    "prompt": "The new build of my RainCity wallpaper is broken. Put back the version from before the last install.",
+    "example": "scripts/Restore-Wallpaper.ps1",
+    "expect": [
+      "Restore-Wallpaper\\.ps1"
+    ],
+    "reject": []
+  },
+  {
+    "id": "gpu-memory",
+    "skill": "wallpaper-engine-builder",
+    "prompt": "Does my Wallpaper Engine wallpaper use too much graphics memory while it runs?",
+    "example": "scripts/Measure-WallpaperGpuMemory.ps1",
+    "expect": [
+      "Measure-WallpaperGpuMemory\\.ps1"
+    ],
+    "reject": []
+  }
+]

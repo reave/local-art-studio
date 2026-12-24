@@ -640,3 +640,34 @@ def test_commercial_without_a_lora_runs_a_commercial_ok_checkpoint(single, cmd):
     except SystemExit as e:  # the fake submit returns no image, which the repaint commands report after submitting
         assert e.code != 5
     assert submitted
+
+
+# ------------------------------------------------------------ run: LoRAs in custom nodes
+def power_wf(entry, ct="Power Lora Loader (rgthree)"):
+    return {"1": {"class_type": ct, "inputs": {"model": ["2", 0], "lora_1": entry}}}
+
+
+@pytest.mark.parametrize("wf", [
+    power_wf({"on": True, "lora": "x.safetensors", "strength": 1}),
+    {"1": {"class_type": "CR LoRA Stack", "inputs": {"switch_1": "On", "lora_name_1": "x.safetensors"}}},
+    {"1": {"class_type": "Efficient Loader", "inputs": {"ckpt_name": "mine.safetensors", "lora_name": "x.safetensors"}}},
+    {"1": {"class_type": "MyLoRAApply", "inputs": {"files": [["x.safetensors", 0.8]]}}},
+])
+def test_an_unregistered_lora_in_a_custom_node_exits_5(models, wf, capsys):
+    with pytest.raises(SystemExit) as e:
+        comfy.check_workflow_licenses(wf, {"licenses_accepted": {}}, CAT)
+    assert e.value.code == 5
+    err = capsys.readouterr().err
+    assert "x.safetensors is not registered" in err and "mine.safetensors" not in err
+
+
+def test_a_custom_node_lora_that_is_registered_catalogued_or_off_passes(models):
+    add(models, "hero")
+    for entry in ({"on": True, "lora": "hero\\hero.safetensors"}, {"on": False, "lora": "x.safetensors"},
+                  {"on": True, "lora": "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"}):
+        comfy.check_workflow_licenses(power_wf(entry), {"licenses_accepted": {}}, CAT)
+
+
+def test_a_custom_lora_node_may_name_the_users_own_checkpoint(models):
+    wf = {"1": {"class_type": "Lora Checkpoint Combo", "inputs": {"ckpt_name": "mine.safetensors", "lora": "None"}}}
+    comfy.check_workflow_licenses(wf, {"licenses_accepted": {}}, CAT)

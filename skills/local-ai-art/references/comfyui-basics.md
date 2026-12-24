@@ -2,6 +2,16 @@
 
 What you need to know to read or extend the skill's graphs, or to run a custom workflow. Day-to-day, use `comfy.ps1` and never talk to ComfyUI directly (last section).
 
+## Contents
+
+- Graphs and the API format
+- Queue and history
+- Where files live
+- Node names this skill's graph builder uses
+- Size rules
+- Reading `/object_info`
+- Why everything goes through `comfy.ps1`
+
 ## Graphs and the API format
 
 ComfyUI runs a **graph** of nodes. Two JSON forms exist:

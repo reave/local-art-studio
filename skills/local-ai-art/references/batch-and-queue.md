@@ -8,6 +8,16 @@ For many images at once: a jobs file, one command, a manifest that records every
 & $comfy free                                    # after the batch
 ```
 
+## Contents
+
+- The jobs file
+- Seeds
+- Overgenerate, then pre-filter
+- The manifest
+- Running and resuming
+- The review page
+- Long runs
+
 ## The jobs file
 
 A JSON list of jobs. Relative paths inside it (guides, init images, masks) are relative to the jobs file's folder. Paths with spaces or non-ASCII characters are fine.

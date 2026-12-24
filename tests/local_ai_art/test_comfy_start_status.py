@@ -124,3 +124,40 @@ def test_status_folders_include_the_catalogue_folders():
         assert sub in comfy.STATUS_FOLDERS
     dest_folders = {m["dest"].split("/")[0] for m in MANIFEST["models"]}
     assert dest_folders <= set(comfy.STATUS_FOLDERS)
+
+
+# ---------------------------------------------------------------- start: --offline
+def _comfy_with(tmp_path, source):
+    (tmp_path / "comfy").mkdir()
+    (tmp_path / "comfy" / "cli_args.py").write_text(source, encoding="utf-8")
+    return str(tmp_path)
+
+
+def test_start_is_offline_when_this_comfyui_knows_the_flag(tmp_path):
+    d = _comfy_with(tmp_path, 'parser.add_argument("--offline", action="store_true")')
+    assert comfy.offline_args({}, d) == ["--offline"]
+    assert comfy.offline_args({"offline": False}, d) == []
+    assert comfy.offline_args({"launch_args": ["--offline"]}, d) == []  # not twice
+
+
+def test_start_leaves_the_flag_out_on_an_older_comfyui(tmp_path):
+    assert comfy.offline_args({}, str(tmp_path / "nowhere")) == []
+    assert comfy.offline_args({}, _comfy_with(tmp_path, '# offline\nparser.add_argument("--disable-api-nodes")')) == []
+
+
+def test_start_passes_offline_before_the_users_own_args(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_popen(args, **kw):
+        seen.extend(args)
+        raise RuntimeError("launched")
+
+    monkeypatch.setattr(comfy, "CONFIG", {"launch_args": ["--lowvram"]})
+    comfy_dir = _comfy_with(tmp_path, "parser.add_argument('--offline')")
+    for name, value in (("PYTHON", "py.exe"), ("MAIN_PY", "main.py"), ("COMFY", comfy_dir), ("PORT", 8188),
+                        ("LOGS", str(tmp_path / "logs")), ("is_up", lambda: False)):
+        monkeypatch.setattr(comfy, name, value)
+    monkeypatch.setattr(comfy.subprocess, "Popen", fake_popen)
+    with pytest.raises(RuntimeError, match="launched"):
+        comfy.cmd_start(None)
+    assert seen[-2:] == ["--offline", "--lowvram"]

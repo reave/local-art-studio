@@ -2,6 +2,12 @@
 
 Two things that need a guide: painting from a rough 3D shape or a pose (so the result keeps its shape), and making a 3D model from an image. `<comfy>` is the launcher (`comfy.ps1`). Guides come from the `control` group (ControlNets that match `sdxl_base`); models come from the `image3d` group.
 
+## Contents
+
+- Painting from a blockout
+- Pose guides for characters
+- Image to 3D: `image3d`
+
 ## Painting from a blockout
 
 A blockout is a rough mesh (boxes, cylinders, or a generated GLB from `image3d`) that fixes the shape. Blender renders passes of it; the passes steer the paint. The result keeps the silhouette and proportions, and the model supplies colour, material and detail.
