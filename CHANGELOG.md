@@ -2,6 +2,23 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/). The version lives in `.claude-plugin/plugin.json`. Bump it with `python tools/bump_version.py patch|minor|major`, and merging to `main` publishes a release with the built zips.
 
+## 0.6.0 (2026-12-24)
+
+**Changed behaviour:** a commercial job now refuses a restricted checkpoint, such as NoobAI-XL, as well as a restricted LoRA (exit 5), even when its licence is accepted. Tabletop `batch` jobs count as commercial by default, so add `commercial: false` to a personal one that uses NoobAI-XL.
+
+**local-ai-art, new:**
+- `clean` lists the copies this skill left in ComfyUI's input and output folders, and deletes them only with `--yes`.
+- `start` passes `--offline` to a ComfyUI that knows it, so its web page can't reach the internet. Set `"offline": false` in the profile to turn that off.
+- `--commercial` works without `--lora`.
+
+**local-ai-art, fixed:**
+- `run` checks the licences of models and LoRAs in custom nodes too. An unregistered LoRA in a custom loader used to pass.
+- A new model download is checked against its SHA-256 before it is put in place, and every downloadable model now has one.
+- A job that ComfyUI lost (a restart, a cleared queue) ends with a message instead of waiting forever.
+- `batch` stops when ComfyUI goes away and points to `--resume`.
+
+**All skills:** long reference files start with a contents list, and `tests/evals` checks that Claude picks the right skill and command.
+
 ## 0.5.0 (2026-12-05)
 
 The first public release.
