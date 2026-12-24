@@ -8,6 +8,16 @@ For many images at once: a jobs file, one command, a manifest that records every
 & $comfy free                                    # after the batch
 ```
 
+## Contents
+
+- The jobs file
+- Seeds
+- Overgenerate, then pre-filter
+- The manifest
+- Running and resuming
+- The review page
+- Long runs
+
 ## The jobs file
 
 A JSON list of jobs. Relative paths inside it (guides, init images, masks) are relative to the jobs file's folder. Paths with spaces or non-ASCII characters are fine.
@@ -46,7 +56,7 @@ A JSON list of jobs. Relative paths inside it (guides, init images, masks) are r
 | `parents` | none | A list of ids this job came from; kept in the manifest. |
 | `loras` | none | A list of `{"name", "strength"}` naming registered LoRAs (`comfy lora list`); `strength` defaults to the LoRA's own. Their trigger words are put in front of the prompt unless `no_trigger` is true. The manifest entry records them. |
 | `no_trigger` | false | With `loras`: leave the trigger words out of the prompt. |
-| `commercial` | see right | Default **true when `use` starts with `tabletop-`**, else false; an explicit value always wins. A commercial job refuses (exit 5, before anything is staged) any LoRA whose `commercial_output` is not `yes`: a LoRA trained on NoobAI is `restricted`. |
+| `commercial` | see right | Default **true when `use` starts with `tabletop-`**, else false; an explicit value always wins. A commercial job refuses (exit 5, before anything is staged) any checkpoint or LoRA whose `commercial_output` is not `yes`, even when its licence is accepted: NoobAI and any LoRA trained on it are `restricted`. Set `commercial: false` for a personal tabletop job on NoobAI. |
 
 **The model for a job without `model`:** `style_defaults[use]` in the profile, if set; else `sdxl_base` when `use` is `paint` or starts with `tabletop-`; else `noobai` (also when there is no `use`).
 

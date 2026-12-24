@@ -597,3 +597,77 @@ def test_a_refused_lora_does_not_print_the_base_mismatch_warning_first(single, c
         comfy.main(argv["txt2img"] + ["--model", "sdxl_base", "--lora", "nlora", "--commercial"])  # noobai LoRA on sdxl: mismatch
     assert e.value.code == 5
     assert "identity is weaker" not in capsys.readouterr().err
+
+
+# ------------------------------------------------------------ the commercial gate on checkpoints
+def test_batch_commercial_job_refuses_a_restricted_checkpoint_even_when_accepted(models, tmp_path, capsys):
+    rig = Rig(tmp_path, accepted={"noobai": "x"})  # an accepted licence does not make the output commercial
+    with pytest.raises(SystemExit) as e:
+        rig.run([bjob(id="ok", commercial=True), bjob(id="bad", commercial=True, model="noobai")])
+    assert e.value.code == 5 and not rig.graphs
+    err = capsys.readouterr().err
+    assert "job 'bad' is marked commercial, but model noobai has commercial_output restricted" in err
+    assert "job 'ok'" not in err
+    assert not (tmp_path / "out").exists()
+
+
+def test_batch_tabletop_job_refuses_a_restricted_style_default(models, tmp_path):
+    rig = Rig(tmp_path, accepted={"noobai": "x"})
+    job = bjob(use="tabletop-token")
+    del job["model"]
+    with pytest.raises(SystemExit) as e:
+        rig.run([job], style_defaults={"tabletop-token": "noobai"})
+    assert e.value.code == 5 and not rig.graphs
+    assert rig.run([dict(job, commercial=False)], style_defaults={"tabletop-token": "noobai"})["done"] == ["a"]
+
+
+@pytest.mark.parametrize("cmd", ["txt2img", "img2img", "repaint", "repaint-sprite"])
+def test_commercial_without_a_lora_refuses_a_restricted_checkpoint(single, cmd, capsys):
+    submitted, argv = single  # no --model: NoobAI is the default, and its licence is accepted in this rig
+    with pytest.raises(SystemExit) as e:
+        comfy.main(argv[cmd] + ["--commercial"])
+    assert e.value.code == 5 and not submitted
+    err = capsys.readouterr().err
+    assert "--commercial is set, but model noobai has commercial_output restricted" in err
+    assert f"{cmd} stopped before anything was staged or submitted" in err
+
+
+@pytest.mark.parametrize("cmd", ["txt2img", "img2img", "repaint", "repaint-sprite"])
+def test_commercial_without_a_lora_runs_a_commercial_ok_checkpoint(single, cmd):
+    submitted, argv = single
+    try:
+        comfy.main(argv[cmd] + ["--model", "sdxl_base", "--commercial"])
+    except SystemExit as e:  # the fake submit returns no image, which the repaint commands report after submitting
+        assert e.code != 5
+    assert submitted
+
+
+# ------------------------------------------------------------ run: LoRAs in custom nodes
+def power_wf(entry, ct="Power Lora Loader (rgthree)"):
+    return {"1": {"class_type": ct, "inputs": {"model": ["2", 0], "lora_1": entry}}}
+
+
+@pytest.mark.parametrize("wf", [
+    power_wf({"on": True, "lora": "x.safetensors", "strength": 1}),
+    {"1": {"class_type": "CR LoRA Stack", "inputs": {"switch_1": "On", "lora_name_1": "x.safetensors"}}},
+    {"1": {"class_type": "Efficient Loader", "inputs": {"ckpt_name": "mine.safetensors", "lora_name": "x.safetensors"}}},
+    {"1": {"class_type": "MyLoRAApply", "inputs": {"files": [["x.safetensors", 0.8]]}}},
+])
+def test_an_unregistered_lora_in_a_custom_node_exits_5(models, wf, capsys):
+    with pytest.raises(SystemExit) as e:
+        comfy.check_workflow_licenses(wf, {"licenses_accepted": {}}, CAT)
+    assert e.value.code == 5
+    err = capsys.readouterr().err
+    assert "x.safetensors is not registered" in err and "mine.safetensors" not in err
+
+
+def test_a_custom_node_lora_that_is_registered_catalogued_or_off_passes(models):
+    add(models, "hero")
+    for entry in ({"on": True, "lora": "hero\\hero.safetensors"}, {"on": False, "lora": "x.safetensors"},
+                  {"on": True, "lora": "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"}):
+        comfy.check_workflow_licenses(power_wf(entry), {"licenses_accepted": {}}, CAT)
+
+
+def test_a_custom_lora_node_may_name_the_users_own_checkpoint(models):
+    wf = {"1": {"class_type": "Lora Checkpoint Combo", "inputs": {"ckpt_name": "mine.safetensors", "lora": "None"}}}
+    comfy.check_workflow_licenses(wf, {"licenses_accepted": {}}, CAT)

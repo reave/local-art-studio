@@ -1,5 +1,14 @@
 # Testing, budget, install and real-desk checks
 
+## Contents
+
+- Test layers
+- Budget (the reference project, all features on, High)
+- Calibrating the guard's thresholds
+- Install and verify
+- Real-desk checklist (give the user the rows that apply)
+- Multi-monitor and OLED rules
+
 ## Test layers
 
 | Layer | Tool | What it covers |

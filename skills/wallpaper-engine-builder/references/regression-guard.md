@@ -20,6 +20,14 @@ frames, motion, video memory). It must exit non-zero on any failure. Run it befo
 needed from a scene's first recorded approval in `approved/`; before that the plain install is fine. A
 project without npm passes its own command to Install-Guarded with `-Check '<command>'`.
 
+## Contents
+
+- Install and undo
+- The approved list
+- Asset checks (every asset mapped)
+- Motion checks (one per smooth-motion technique)
+- Timing and flakes
+
 ## Install and undo
 
 Run these from the project folder; `<skill>\scripts\` is this skill's scripts folder (the folder holding

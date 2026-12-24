@@ -2,6 +2,22 @@
 
 A LoRA is a small add-on file that teaches a base model one subject: a character, an outfit, an object or a house style. Training one on this PC is free, takes about half an hour of GPU time per LoRA, and then `--lora NAME` keeps that subject on-model in every later image. This page is the whole recipe: when to train, how to build the training set, the settings, the checks before and after, and the licence rules. Numbers marked "from earlier use" (set sizes, the expansion mix, the gate test, time per LoRA) come from past runs by people using this recipe, not from anything this tool measures; the defaults in the tables (settings, floors, caps) are what the code does. Every command takes `-h`; `<comfy>` is the launcher and `<stack>` is the stack folder from the profile (`stack_dir`). The examples use a made-up character called "hero" with the trigger word `zk_hero`.
 
+## Contents
+
+- When to use a LoRA
+- Kinds, and what not to train
+- The order of work
+- Check the set-up first
+- Common mistakes
+- Before training
+- Settings
+- Time
+- Running training
+- Eval, pick and use
+- Licences
+- Incidents, as rules
+- Where things are
+
 ## When to use a LoRA
 
 Try the cheap tools first. A LoRA is for the case where those did not hold the subject.
@@ -205,7 +221,7 @@ The page is a standalone HTML file with a `review_files` folder of thumbnails be
 
 `lora pick hero --step N|final [--strength S]` makes one checkpoint the LoRA: it copies it over `hero.safetensors` (keeping the last step's weights as `hero-final.safetensors`, so `final` stays reachable) and records the step and strength in `lora.json`. Run `comfy free` so ComfyUI reloads it. Picks can be changed any time. A LoRA with no pick is refused by every command that uses it (exit 1, "pick a checkpoint first").
 
-**Using it:** `--lora NAME[:STRENGTH]` (repeatable) on `txt2img`, `img2img`, `repaint` and `repaint-sprite`, or `loras: [{"name": "hero", "strength": 0.85}]` in a `batch` job or brief. The trigger words are put in front of the prompt; `--no-trigger` (or `no_trigger` in a job) leaves them out. `--commercial` (default off, as in a batch job) refuses, with exit code 5 before anything is submitted, a LoRA whose `commercial_output` is not `yes`. It gates LoRAs only: a restricted checkpoint (such as `noobai`) is gated by its own licence exit 5 as usual. Use the model the LoRA was trained on:
+**Using it:** `--lora NAME[:STRENGTH]` (repeatable) on `txt2img`, `img2img`, `repaint` and `repaint-sprite`, or `loras: [{"name": "hero", "strength": 0.85}]` in a `batch` job or brief. The trigger words are put in front of the prompt; `--no-trigger` (or `no_trigger` in a job) leaves them out. `--commercial` (default off, as in a batch job) refuses, with exit code 5 before anything is submitted, a checkpoint or LoRA whose `commercial_output` is not `yes`. An accepted licence does not lift that: NoobAI stays refused for commercial use. Use the model the LoRA was trained on:
 - A LoRA trained on one SDXL checkpoint but used with another prints a warning that names both, and runs with weaker identity.
 - A LoRA whose base is not in the SDXL family is refused (exit 1).
 - Start at the LoRA's own strength (0.85 unless picked otherwise). Lower it if it overpowers the prompt; raise it a little if the identity is weak. `lora list` shows every LoRA with its base, strength, `commercial_output` and trigger words.

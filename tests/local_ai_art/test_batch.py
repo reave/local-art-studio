@@ -459,3 +459,35 @@ def test_load_jobs_rejects_ids_that_differ_only_by_case(tmp_path):
     f.write_text(json.dumps([job(1, id="Hero"), job(2, id="hero")]), encoding="utf-8")
     with pytest.raises(ValueError, match="case"):
         batch.load_jobs(str(f))
+
+
+def test_batch_stops_when_comfyui_is_gone_and_resume_finishes_it(tmp_path, capsys):
+    up = [True]
+
+    def crash(rig, wf):
+        if rig.submits == 2:
+            up[0] = False
+            raise SystemExit("ComfyUI stopped while the job was running")
+
+    def ready():
+        if not up[0]:
+            raise SystemExit("ComfyUI is not running")
+
+    rig = Rig(tmp_path, on_submit=crash)
+    jobs, out, manifest = [job(i) for i in (1, 2, 3, 4)], tmp_path / "out", tmp_path / "m.json"
+    res = rig.run(jobs, out, manifest, ready=ready)
+    assert res["done"] == ["j1"] and res["failed"] == ["j2", "j3", "j4"] and rig.submits == 2
+    err = capsys.readouterr().err
+    assert "2 job(s) not started" in err and "--resume" in err
+    up[0] = True
+    assert rig.run(jobs, out, manifest, ready=ready, resume=True)["done"] == ["j2", "j3", "j4"]
+
+
+def test_batch_goes_on_after_one_failed_job_while_comfyui_is_up(tmp_path):
+    def fail_second(rig, wf):
+        if rig.submits == 2:
+            raise SystemExit("generation failed")
+
+    rig = Rig(tmp_path, on_submit=fail_second)
+    res = rig.run([job(i) for i in (1, 2, 3)], tmp_path / "out", tmp_path / "m.json", ready=lambda: None)
+    assert res["done"] == ["j1", "j3"] and res["failed"] == ["j2"]

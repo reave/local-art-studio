@@ -14,6 +14,17 @@ Five targets, plus a 3D scene and printable tiles (below). Run `export` once (`-
 
 TaleSpire has no folder: see below.
 
+## Contents
+
+- Foundry VTT (v14)
+- Roll20
+- TaleSpire
+- Other 3D routes (researched 2026-11-29, nothing tried)
+- Owlbear Rodeo and other image-plus-grid VTTs
+- A custom app
+- Quick check after any import
+- 3D previews and miniatures you own
+
 ## Foundry VTT (v14)
 
 The scene export targets Foundry VTT 14 (`_stats.coreVersion` 14.370). In v14 the background image belongs to a level, so the scene JSON puts it in `levels[0].background.src`, and walls and lights carry that level's id.

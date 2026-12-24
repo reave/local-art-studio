@@ -2,6 +2,15 @@
 
 A model paints a picture of pixel art: squares of uneven size, soft edges and hundreds of near-identical colours. `pixelate` turns that into real pixel art, with one colour per art pixel, one palette for the whole clip and hard edges. `pixel-export` turns finished frames into an MP4, a GIF, a still and a frame sheet without softening a single pixel. Both run on the CPU in seconds and need no model and no licence. `<comfy>` is the launcher (`comfy.ps1`).
 
+## Contents
+
+- `pixelate`
+- Checking the grid
+- The same grid for every clip
+- Animating a pixel sprite
+- `pixel-export`
+- Limits
+
 ## `pixelate`
 
 ```powershell

@@ -2,6 +2,15 @@
 
 Re-render art you already have without losing its design: a big plate, a cut-out sprite, a face, a mask area. Also upscaling and cut-outs, which prepare art for repainting. `<comfy>` is the launcher (`comfy.ps1`).
 
+## Contents
+
+- The denoise map
+- A big plate: `repaint`
+- A cut-out sprite: `repaint-sprite`
+- Upscale and cut-out
+- Gotchas
+- Guarding a repaint
+
 ## The denoise map
 
 Denoise is how much of the source is thrown away before painting. These are the values that held up in practice. All of them go through `img2img --denoise`, `repaint --denoise` or `repaint-sprite --denoise`; the commands' defaults are marked.

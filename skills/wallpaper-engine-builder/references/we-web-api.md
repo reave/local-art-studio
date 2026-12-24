@@ -4,6 +4,21 @@ Each line says where it was verified. "Docs" lines were read on 2026-11-25; "Obs
 probes on one desk (Wallpaper Engine 2.8.42, CEF 146.0.11 / Chromium 146.0.7680.179). Re-check the docs
 after a major Wallpaper Engine update.
 
+## Contents
+
+- Project and files
+- `window.wallpaperPropertyListener` (docs: web/api/propertylistener.html)
+- Properties (docs: web/customization/properties.html, displaycondition.html)
+- FPS (docs: web/performance/fps.html)
+- Audio (docs: web/audio/visualizer.html)
+- Media integration (docs: web/audio/media.html)
+- RGB plugins (docs: web/api/rgb.html)
+- Debugging (docs: web/debug/debug.html)
+- Command line (help: functionality/cli.html)
+- Multi-monitor (help: general/multiscreencenter.html, plus observation)
+- Stop rules (observed)
+- Unverified (test before relying on it)
+
 ## Project and files
 
 - A web wallpaper is a folder with `index.html` (or another entry) and `project.json`:

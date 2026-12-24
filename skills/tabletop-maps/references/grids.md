@@ -4,6 +4,16 @@ How tabletop-maps lays out square and hex grids, and how that maps onto Foundry 
 
 Researched 2026-11-28.
 
+## Contents
+
+- What `px` means
+- Foundry VTT facts
+- Pixel coordinate convention
+- Our own conventions
+- Choosing a grid
+- Odd and even offset
+- Drawing convention
+
 ## What `px` means
 
 | Grid | `px` |

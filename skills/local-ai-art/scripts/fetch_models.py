@@ -1,4 +1,4 @@
-"""Download the models for some catalogue groups into a models folder and verify their sizes.
+"""Download the models for some catalogue groups into a models folder and verify their size and SHA-256.
 
 Run with ComfyUI's embedded Python (the Windows portable build ships huggingface_hub + hf_xet):
   python.exe -I fetch_models.py --stack D:\\ai-art --groups images,video [--local-cache D:\\old\\models]
@@ -12,10 +12,13 @@ Run with ComfyUI's embedded Python (the Windows portable build ships huggingface
 --local-cache     a folder that may already hold some of the files (by destination file name);
                   matching files are hard-linked or copied instead of downloaded. For re-installs and tests.
 
+A new file is checked before it goes into the models folder: its size, and its SHA-256 when the catalogue has one
+(an entry without one gets the size check only). Files already in place are checked by size only, so a re-run is quick.
+
 Entries marked "manual_download": true are never downloaded: their manual_note is printed instead,
 with the path the user should put the file at. They are left out of the totals.
 """
-import argparse, json, os, shutil, sys, time
+import argparse, hashlib, json, os, shutil, sys, time
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -43,6 +46,19 @@ def hf_download(repo_id, filename, local_dir):
     return hf_hub_download(repo_id=repo_id, filename=filename, local_dir=local_dir)
 
 
+def problem(path, m):
+    """Why the file at `path` is not catalogue entry `m` (wrong size, or wrong SHA-256 when it has one), else None."""
+    size = os.path.getsize(path)
+    if size != m["bytes"]:
+        return f"size {size} != expected {m['bytes']}"
+    if m.get("sha256"):
+        with open(path, "rb") as f:
+            got = hashlib.file_digest(f, "sha256").hexdigest()
+        if got != m["sha256"].lower():
+            return f"SHA-256 {got} != expected {m['sha256'].lower()}"
+    return None
+
+
 def run(manifest, groups, models_dir, staging, local_cache=None, download=hf_download):
     """Fetch every non-manual entry of `groups` into models_dir. Returns the names that failed."""
     auto, manual = select(manifest, groups)
@@ -68,7 +84,7 @@ def run(manifest, groups, models_dir, staging, local_cache=None, download=hf_dow
             continue
         t0 = time.time()
         src = cache.get(name)
-        if src and os.path.getsize(src) == m["bytes"]:
+        if src and problem(src, m) is None:
             if os.path.exists(dest):
                 os.remove(dest)  # a wrong-size leftover
             try:
@@ -85,16 +101,16 @@ def run(manifest, groups, models_dir, staging, local_cache=None, download=hf_dow
                 print(f"FAILED {name}: {e}", flush=True)
                 failed.append(name)
                 continue
+            bad = problem(p, m)  # before the move: a wrong file in place would pass the size check of a re-run
+            if bad:
+                print(f"FAILED {name}: {bad} (deleted; re-run to retry)", flush=True)
+                os.remove(p)
+                failed.append(name)
+                continue
             if os.path.exists(dest):
                 os.remove(dest)
             shutil.move(p, dest)
             how = "downloaded"
-        size = os.path.getsize(dest)
-        if size != m["bytes"]:
-            print(f"FAILED {name}: size {size} != expected {m['bytes']} (deleted; re-run to retry)", flush=True)
-            os.remove(dest)
-            failed.append(name)
-            continue
         print(f"ok ({how}, {time.time() - t0:.0f}s)  {name}", flush=True)
 
     for m in manual:

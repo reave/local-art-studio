@@ -3,6 +3,20 @@
 **Money rule:** nothing may cost money. Free only: no paid plans, credits, overages, paid models, partner
 or API nodes, cloud GPUs or stock licences. If you can't tell whether a step bills, don't run it: ask.
 
+## Contents
+
+- Why generated art
+- Route: local by default, through local-ai-art
+- Map every generated asset (assets.json)
+- Style prompt approach
+- Cut-outs
+- Grounding, scale and placement
+- Ground map first (default for anything that moves)
+- Head bobs, breathing and blinks on painted figures: rig them
+- Walk cycles (the hardest lesson)
+- Background plates
+- Review before showing
+
 ## Why generated art
 
 The reference project started fully code-drawn (canvas-2D cel shading). Next to the user's painted anime

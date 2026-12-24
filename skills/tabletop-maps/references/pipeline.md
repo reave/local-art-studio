@@ -8,6 +8,18 @@ Look at the picture at each step that makes one (open it with the Read tool). A 
 
 **Exit code 2 means a set-up or a tool is missing, and the message says which:** this skill is not set up ("not set up on this PC yet": run `Setup-Tabletop.ps1 -Plan`); something painting needs is missing ("painting needs the local-ai-art skill...", local-ai-art not set up, or `anim` without local-ai-art's video models); or a 3D tool is missing (**no Blender**, or a profile `blender` path that no longer exists, which the message names; no Node, gltf-transform or `ktx` for `optimise`). Everything else that fails is exit 1; a licence refusal is exit 5. The 3D commands also use exit 3 and 7 (`prop3d` only); step 8 has the table.
 
+## Contents
+
+- 1. Idea to brief
+- 2. Brief to layout
+- 3. Layout to guides
+- 4. Paint
+- 5. Assets
+- 6. Check
+- 7. Export
+- 8. 3D (optional)
+- When something fails
+
 ## 1. Idea to brief
 
 A brief is one file, JSON or Markdown with `key: value` front matter between two `---` lines (the text after the second `---` becomes `notes`). It is local-ai-art's brief format (its `references/brief-format.md`) plus map fields.

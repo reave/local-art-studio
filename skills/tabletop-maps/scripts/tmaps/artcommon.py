@@ -1,9 +1,9 @@
 """Pieces shared by every command that calls local-ai-art: ``paint``, ``token``, ``prop``, ``roof`` and ``anim``.
 
-* the commercial LoRA gate (local-ai-art's single-image commands do not check a LoRA's commercial status, only its
-  batch does, so this skill refuses a restricted LoRA itself, exit 5), with LoRA name parsing and de-duplication;
-* the commercial checkpoint gate (local-ai-art refuses only a licence that is not accepted; an accepted restricted
-  checkpoint would still paint a commercial map, so this skill refuses it itself, exit 5);
+* the commercial LoRA gate (local-ai-art's single-image commands check it only under --commercial, so this skill
+  refuses a restricted LoRA itself, exit 5), with LoRA name parsing and de-duplication;
+* the commercial checkpoint gate (the same: without --commercial, an accepted restricted checkpoint would still paint a
+  commercial map, so this skill refuses it itself, exit 5);
 * the seed choice;
 * an atomic bytes write.
 """

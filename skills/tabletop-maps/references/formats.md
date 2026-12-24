@@ -9,6 +9,17 @@ Each target writes into its own folder, `DIR\uvtt`, `DIR\foundry`, `DIR\roll20` 
 
 **Re-exporting into the same folder** replaces the earlier export exactly: files the earlier export wrote that are not part of the new one (another level, an old map name) are removed, in the same all-or-nothing step. Only files an export wrote, and that are still exactly as it wrote them, are ever removed. `generic\` knows them from its `manifest.json`, and the other folders from a small `.tmaps-export.json` listing; both record each file's size and sha256. A stale file whose size or hash no longer matches (you edited it in Dungeondraft, or retouched `map-L2.png`), or that the listing has no hash for, is kept, with a note `kept <file>: changed since the last export`, and it is left out of the new manifest or listing, so later exports leave it alone too. Overwriting a file the new export writes again under the same name is ordinary export behaviour. Your own files in these folders, and anything else in `DIR`, are never touched.
 
+## Contents
+
+- Levels and art
+- Walls
+- Universal VTT (`.dd2vtt`)
+- Foundry VTT scene (`*.foundry-scene.json`)
+- Roll20
+- Generic package
+- 3D scene (`--to glb`)
+- Printable tiles (`--to stl`)
+
 ## Levels and art
 
 - `--level ID` exports one level. Without it every level that has a painted map is exported. A level with no painted map is skipped, with a note. So is a roof source (a level with id `roof`, or whose cells are only `roof` and `void`) when more than one level is exported: the note says it is a roof layer source, and `--level roof` exports it anyway.

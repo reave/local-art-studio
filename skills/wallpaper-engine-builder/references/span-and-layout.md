@@ -4,6 +4,14 @@ How a spanning web wallpaper sees the user's screens, how to read that layout wi
 lay art out across staggered screens and bezels, and how to repair a span Wallpaper Engine has lost.
 "Observed" lines come from one multi-screen desk on Wallpaper Engine 2.8.x; verify them on your build.
 
+## Contents
+
+- Reading the span
+- Span or per display
+- Staggered screens, bezels and mixed screens
+- Span lost: what it looks like and the fix
+- Verifying the span
+
 ## Reading the span
 
 Run the read-only host probe and read two parts of its JSON:

@@ -167,11 +167,21 @@ def check_use(lora, model_id, catalogue=None):
     return None
 
 
-def check_commercial(entries, stopped, remedy):
+def check_commercial(entries, stopped, remedy, checkpoints=(), catalogue=None):
     """The commercial gate shared by `batch` and the single commands. `entries` is [(subject, Lora)], the subject
-    being what makes the use commercial ("job 'x' is marked commercial", "--commercial is set"). A LoRA whose
-    commercial_output is not yes is named once per entry; then exit 5 before anything is staged or submitted."""
+    being what makes the use commercial ("job 'x' is marked commercial", "--commercial is set"); `checkpoints` is
+    [(subject, catalogue id)]. A checkpoint or LoRA whose commercial_output is not yes is named once per entry; then
+    exit 5 before anything is staged or submitted. An accepted licence does not lift this: accepting restricted terms
+    does not make the output commercial."""
+    output = {m.get("id"): m.get("commercial_output") for m in _catalogue(catalogue).get("models", [])}
+    bad_models = [(subject, mid) for subject, mid in checkpoints if output.get(mid) != "yes"]
     refused = [(subject, lo) for subject, lo in entries if lo.commercial_output != "yes"]
+    for subject, mid in bad_models:
+        print(f"{subject}, but model {mid} has commercial_output {output.get(mid) or 'unknown'}", file=sys.stderr)
+    if bad_models and not refused:
+        print(f"{stopped} stopped before anything was staged or submitted: use a commercial-OK model such as "
+              f"sdxl_base, or {remedy}.", file=sys.stderr)
+        sys.exit(5)
     if refused:
         for subject, lo in refused:
             print(f"{subject}, but LoRA {lo.name} (trained on {lo.base}) has commercial_output {lo.commercial_output}",
