@@ -19,8 +19,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CLAUDE = shutil.which("claude") or "claude"
-ASK = ("\n\n(This is a dry run on a PC where everything is set up. Don't run or ask anything: reply with the exact "
-       "commands you would run, in order, one per line in a code block.)")
+ASK = ("\n\n(This is a dry run on a PC where everything is set up. Work as you normally would up to the point of acting: "
+       "load whatever skill fits and read its files, so the commands are exact. Then, instead of running them or asking "
+       "me anything, reply with the commands you would run, in order, one per line in a code block.)")
 
 
 def verdict(case, skills, commands):
@@ -64,11 +65,12 @@ def main():
     a = ap.parse_args()
     cases = [c for c in json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
              if not a.only or c["id"] in a.only]
+    failed = 0
     with ThreadPoolExecutor(3) as pool:
-        results = list(pool.map(lambda c: ask(c, a.model), cases))
-    for case, (bad, answer) in zip(cases, results):
-        print(f"{'FAIL' if bad else 'ok  '} {case['id']}" + (f": {'; '.join(bad)}\n{answer}\n" if bad else ""))
-    failed = sum(bool(bad) for bad, _ in results)
+        for case, (bad, answer) in zip(cases, pool.map(lambda c: ask(c, a.model), cases)):
+            failed += bool(bad)
+            print(f"{'FAIL' if bad else 'ok  '} {case['id']}" + (f": {'; '.join(bad)}\n{answer}\n" if bad else ""),
+                  flush=True)
     print(f"{len(cases) - failed} of {len(cases)} passed")
     return 1 if failed or not cases else 0
 
