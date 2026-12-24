@@ -7,7 +7,7 @@ This version sets up on **Windows 10/11 with an NVIDIA GPU** only. Linux and mac
 | Option | Meaning |
 |---|---|
 | `-Plan` (default) | Read-only: check the PC and print what would be downloaded. Nothing is written. |
-| `-Install` | Do the work. Resumable: finished files are verified by size and skipped. |
+| `-Install` | Do the work. Resumable: finished files are verified by size and skipped. A new download is checked by size, and by SHA-256 when the catalogue lists one, before it is put in place. |
 | `-StackDir D:\ai-art` | Install folder. Must be a local fixed drive. Default: the profile's `stack_dir` when a profile exists (so adding groups goes into the existing install; the plan says "Using the existing install at ..."), else `%USERPROFILE%\ai-art`. |
 | `-Tier auto\|full\|offload\|images` | Force a tier instead of picking one from the hardware. |
 | `-Groups paint,control,image3d` | Extra catalogue groups (any group in `assets\models.json`, opt-in ones included). Unknown names stop with exit code 2. |

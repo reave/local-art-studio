@@ -708,6 +708,15 @@ def stage_input(path):
     return f"claude/{name}"
 
 
+def _in_queue(pid):
+    """True while ComfyUI lists job `pid` as running or pending, or can't say (busy loading a model)."""
+    try:
+        q = call("/queue", timeout=60)
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        return True
+    return any(pid in job for kind in ("queue_running", "queue_pending") for job in q.get(kind) or [])
+
+
 def submit(wf, out_dir, label, front=False):
     """Queue a workflow (front=True: ahead of the queue), wait for it, copy its outputs into out_dir.
     Returns the copied paths."""
@@ -717,6 +726,10 @@ def submit(wf, out_dir, label, front=False):
         pid = call("/prompt", body, timeout=180)["prompt_id"]
     except urllib.error.HTTPError as e:
         sys.exit(f"ComfyUI rejected the workflow ({e.code}): {e.read().decode(errors='replace')[:1500]}")
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        sys.exit(f"could not hand the job to ComfyUI at {BASE} ({getattr(e, 'reason', None) or e}). "
+                 "Check it with: comfy status")
+    gone = False  # the last look found the job in neither the history nor the queue
     while True:
         try:
             h = call(f"/history/{pid}", timeout=60)
@@ -727,7 +740,12 @@ def submit(wf, out_dir, label, front=False):
             continue
         if pid in h:
             break
-        time.sleep(1.5)
+        if gone:  # looked again after the queue check: it did not just finish in between
+            sys.exit("the job is no longer in ComfyUI's queue and left no result: the queue was cleared, or ComfyUI "
+                     "was restarted. Run the command again")
+        gone = not _in_queue(pid)
+        if not gone:
+            time.sleep(1.5)
     st = h[pid]["status"]
     if st.get("status_str") != "success":
         msgs = [m for m in st.get("messages", []) if m[0] == "execution_error"]
@@ -1129,12 +1147,13 @@ def _check_builder_args(a, manifest, controls):
 
 
 def _prepare_loras(a, manifest, model):
-    """Turn --lora NAME[:STRENGTH] flags into a.loras ([{"name", "strength", "lora"}], strength = the flag, else the
+    """The --commercial gate on `model` and the LoRAs (exit 5), and turn --lora NAME[:STRENGTH] flags into a.loras ([{"name", "strength", "lora"}], strength = the flag, else the
     LoRA's registered one). Exits 1 for an unknown name, a bad strength or a LoRA that doesn't fit `model`
     (not SDXL family); prints the base-mismatch warning. Run before any staging or submitting."""
     a.loras = []
     specs = getattr(a, "lora", None) or []
-    if not specs:
+    commercial = getattr(a, "commercial", False)  # the default is non-commercial, like batch's
+    if not specs and not commercial:
         return
     registry = _registry()
     warnings = []
@@ -1149,9 +1168,10 @@ def _prepare_loras(a, manifest, model):
                             "lora": lora})
     except registry.LoraError as e:
         sys.exit(str(e))
-    if getattr(a, "commercial", False):  # the default is non-commercial, like batch's
+    if commercial:
         registry.check_commercial([("--commercial is set", lo["lora"]) for lo in a.loras],
-                                  getattr(a, "cmd", None) or "command", "drop --commercial")
+                                  getattr(a, "cmd", None) or "command", "drop --commercial",
+                                  [("--commercial is set", model)], manifest)
     for w in warnings:  # after the gate: a refusal prints no warning first
         print(w, file=sys.stderr)
 
@@ -1200,7 +1220,7 @@ def cmd_txt2img(a):
     builder = _uses_builder(a)
     if builder:
         _check_builder_args(a, manifest, controls)
-        _prepare_loras(a, manifest, a.model)
+    _prepare_loras(a, manifest, a.model)  # also the --commercial gate, which the bundled NoobAI workflow needs too
     _check_licenses(a, controls, manifest)  # before staging or submitting anything
     require_up()
     w, h = (int(x) for x in a.size.lower().split("x"))
@@ -1227,7 +1247,7 @@ def cmd_img2img(a):
     builder = _uses_builder(a)
     if builder:
         _check_builder_args(a, manifest, controls)
-        _prepare_loras(a, manifest, a.model)
+    _prepare_loras(a, manifest, a.model)  # also the --commercial gate, which the bundled NoobAI workflow needs too
     _check_licenses(a, controls, manifest)  # before staging or submitting anything
     require_up()
     staged = stage_input(a.image)
@@ -2511,7 +2531,7 @@ def main(argv=None):
                             "Its trigger words are put in front of the prompt")
         p.add_argument("--no-trigger", action="store_true", help="with --lora: leave the trigger words out of the prompt")
         p.add_argument("--commercial", action="store_true",
-                       help="with --lora: the result is for commercial use, so a LoRA whose commercial_output is not "
+                       help="the result is for commercial use, so a checkpoint or LoRA whose commercial_output is not "
                             "yes is refused (exit 5) before anything is submitted. Default: non-commercial")
 
     def common(p, img=False):

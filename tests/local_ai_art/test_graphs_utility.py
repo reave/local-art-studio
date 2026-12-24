@@ -339,3 +339,58 @@ def test_submit_copies_glb_outputs(monkeypatch, tmp_path, capsys):
     copied = comfy.submit({}, str(tmp_path / "out"), "")
     assert [Path(p).name for p in copied] == ["model_00001_.glb"] and Path(copied[0]).read_bytes() == b"glb"
     assert "output" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------ submit gives up on a job ComfyUI no longer knows
+class FakeQueue:
+    """ComfyUI's /prompt, /history and /queue. `polls` is a list of (in history, in queue) states, the last repeats."""
+
+    def __init__(self, polls):
+        self.polls, self.n = polls, 0
+
+    def __call__(self, path, body=None, timeout=60):
+        if path == "/prompt":
+            return {"prompt_id": "p1"}
+        i = self.n - 1 if path == "/queue" else self.n  # the queue is read right after a history miss
+        done, queued = self.polls[min(i, len(self.polls) - 1)]
+        if path == "/queue":
+            return {"queue_running": [], "queue_pending": [[1, "p1", {}, {}, []]] if queued else []}
+        self.n += 1
+        assert self.n < 50, "submit kept waiting for a job that is gone"
+        return {"p1": {"status": {"status_str": "success"}, "outputs": {}}} if done else {}
+
+
+def test_submit_stops_when_the_job_was_removed_from_the_queue(monkeypatch, tmp_path):
+    monkeypatch.setattr(comfy.time, "sleep", lambda s: None)
+    monkeypatch.setattr(comfy, "call", FakeQueue([(False, True), (False, True), (False, False)]))
+    with pytest.raises(SystemExit, match="no longer in ComfyUI's queue"):
+        comfy.submit({}, str(tmp_path / "out"), "")
+
+
+def test_submit_keeps_a_job_that_finishes_between_the_two_checks(monkeypatch, tmp_path):
+    monkeypatch.setattr(comfy.time, "sleep", lambda s: None)
+    monkeypatch.setattr(comfy, "call", FakeQueue([(False, True), (False, False), (True, False)]))
+    assert comfy.submit({}, str(tmp_path / "out"), "") == []
+
+
+def test_submit_keeps_waiting_while_the_queue_cannot_be_read(monkeypatch, tmp_path):
+    monkeypatch.setattr(comfy.time, "sleep", lambda s: None)
+    fake = FakeQueue([(False, False)] * 5 + [(True, False)])
+
+    def call(path, body=None, timeout=60):
+        if path == "/queue":
+            raise TimeoutError("busy loading a model")
+        return fake(path, body, timeout)
+
+    monkeypatch.setattr(comfy, "call", call)
+    monkeypatch.setattr(comfy, "is_up", lambda: True)
+    assert comfy.submit({}, str(tmp_path / "out"), "") == []
+
+
+def test_submit_says_so_when_comfyui_cannot_be_reached(monkeypatch, tmp_path):
+    def call(path, body=None, timeout=60):
+        raise comfy.urllib.error.URLError(ConnectionRefusedError("refused"))
+
+    monkeypatch.setattr(comfy, "call", call)
+    with pytest.raises(SystemExit, match="could not hand the job to ComfyUI"):
+        comfy.submit({}, str(tmp_path / "out"), "")

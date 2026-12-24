@@ -1,4 +1,6 @@
 """fetch_models.py: --models-dir, unknown groups, manual entries (never downloaded)."""
+from pathlib import Path
+
 import pytest
 
 import fetch_models as fm
@@ -79,3 +81,58 @@ def test_main_stack_layout(tmp_path, monkeypatch):
     stack = tmp_path / "stack dir"
     assert fm.main(["--stack", str(stack), "--groups", "g1", "--local-cache", str(cache)]) == 0
     assert (stack / "models" / "checkpoints" / "a.safetensors").is_file()
+
+
+# ------------------------------------------------------------ sha256
+GOOD_SHA = "5994471abb01112afcc18159f6cc74b4f511b99806da59b3caf5a9c173cacfc5"  # of b"12345"
+
+
+def hashed_manifest(sha=GOOD_SHA):
+    m = tiny_manifest()
+    m["models"][0]["sha256"] = sha
+    return m
+
+
+def fake_download(content, calls):
+    def download(repo_id, filename, local_dir):
+        calls.append(filename)
+        p = Path(local_dir) / filename
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+        return str(p)
+    return download
+
+
+def test_a_download_with_the_right_size_but_wrong_hash_fails_and_is_not_installed(tmp_path, capsys):
+    models, calls = tmp_path / "m", []
+    failed = fm.run(hashed_manifest(), ["g1"], str(models), str(tmp_path / "s"), download=fake_download(b"54321", calls))
+    assert failed == ["a.safetensors"] and calls == ["a.safetensors"]
+    assert not (models / "checkpoints" / "a.safetensors").exists()  # else the next run would skip it by size
+    assert "SHA-256" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("sha", [GOOD_SHA, GOOD_SHA.upper()])
+def test_a_download_with_the_right_hash_is_installed(tmp_path, sha):
+    models, calls = tmp_path / "m", []
+    assert fm.run(hashed_manifest(sha), ["g1"], str(models), str(tmp_path / "s"),
+                  download=fake_download(b"12345", calls)) == []
+    assert (models / "checkpoints" / "a.safetensors").read_bytes() == b"12345"
+
+
+def test_a_cached_file_with_a_wrong_hash_is_left_alone_and_downloaded_instead(tmp_path):
+    cache, models, calls = tmp_path / "c", tmp_path / "m", []
+    cache.mkdir()
+    (cache / "a.safetensors").write_bytes(b"54321")
+    assert fm.run(hashed_manifest(), ["g1"], str(models), str(tmp_path / "s"), str(cache),
+                  download=fake_download(b"12345", calls)) == []
+    assert calls == ["a.safetensors"]
+    assert (models / "checkpoints" / "a.safetensors").read_bytes() == b"12345"
+    assert (cache / "a.safetensors").read_bytes() == b"54321"
+
+
+def test_a_download_with_the_wrong_size_fails_and_is_not_installed(tmp_path, capsys):
+    models, calls = tmp_path / "m", []
+    assert fm.run(tiny_manifest(), ["g1"], str(models), str(tmp_path / "s"),
+                  download=fake_download(b"1", calls)) == ["a.safetensors"]
+    assert not (models / "checkpoints" / "a.safetensors").exists()
+    assert "size 1 != expected 5" in capsys.readouterr().out

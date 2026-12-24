@@ -91,7 +91,7 @@ There is no resume for a plate: a stopped ComfyUI, a game, or an exit loses the 
 
 ## `batch` stopped, or a job failed
 - A job that fails in ComfyUI is listed as `FAILED <id>`; the rest still run and the command exits with code 1. Fix the cause and run again with `--resume`.
-- **ComfyUI died mid-batch** (stopped, crashed, a game took the GPU): the batch aborts, and results already saved are in the manifest. Run `start`, then the same command with `--resume`.
+- **ComfyUI died mid-batch** (stopped, crashed, a game took the GPU): the batch stops, names the job that failed and counts the ones not started; results already saved are in the manifest. Run `start`, then the same command with `--resume`.
 - **"... has been held for 90s; delete it if no batch is running"**: a lock file beside the manifest (`<manifest>.lock`) was left by a crashed run and nothing else is running. Delete it and run again.
 - Two batches can share one manifest as long as their job ids differ.
 

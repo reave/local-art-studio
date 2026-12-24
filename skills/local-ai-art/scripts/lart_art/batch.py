@@ -335,12 +335,14 @@ def is_commercial(job):
     return str(job.get("use") or "").startswith("tabletop-")
 
 
-def _check_commercial(todo, job_loras):
-    """A commercial job may only use LoRAs whose commercial_output is yes: name every refusal, exit 5. A job is
+def _check_commercial(todo, models, job_loras, catalogue):
+    """A commercial job may only use a checkpoint and LoRAs whose commercial_output is yes: name every refusal,
+    exit 5. A job is
     commercial when it says so (`commercial`, either way); with no `commercial` key, when its `use` is tabletop-*."""
     registry.check_commercial(
         [(f"job '{j['id']}' is marked commercial", lo) for j, loras in zip(todo, job_loras) if is_commercial(j)
-         for lo, _ in loras], "batch", "take commercial off those jobs")
+         for lo, _ in loras], "batch", "take commercial off those jobs",
+        [(f"job '{j['id']}' is marked commercial", m) for j, m in zip(todo, models) if is_commercial(j)], catalogue)
 
 
 def _graph_for(job, model, guide, catalogue, loras=()):
@@ -428,7 +430,7 @@ def check_paths(out_root, manifest_path):
 
 def check_licenses(todo, catalogue, check_license, style_defaults=None):
     """The checks `run` makes before it stages or submits anything: unknown model ids, a ControlNet type on a
-    non-union model, restricted LoRAs in commercial jobs, then the licence of every model (exit 5 when one is open).
+    non-union model, restricted checkpoints and LoRAs in commercial jobs, then the licence of every model (exit 5 when one is open).
     Callers that do work before `run` (the pose sheet's cut-out) call this first. Returns (models, job_loras)."""
     models = [job_model(j, style_defaults) for j in todo]
     for j, m in zip(todo, models):  # unknown ids fail with a clear message before the licence prompt
@@ -440,7 +442,7 @@ def check_licenses(todo, catalogue, check_license, style_defaults=None):
                                  f"not '{c['model']}'")
     warned = set()
     job_loras = [_job_loras(j, m, catalogue, warned) for j, m in zip(todo, models)]
-    _check_commercial(todo, job_loras)  # a restricted LoRA in a commercial job, before the licence prompt
+    _check_commercial(todo, models, job_loras, catalogue)  # before the licence prompt
     all_models = list(dict.fromkeys(
         [mid for j, m in zip(todo, models) for mid in _model_ids(j, m)]
         + [mid for loras in job_loras for lo, _ in loras for mid in registry.license_ids(lo, catalogue)]))
@@ -459,7 +461,8 @@ def run(jobs, out_root, manifest_path, only=None, resume=False, front=False, sub
     first guide is staged (comfy.require_up). Returns {"done", "skipped", "failed"} id lists. Licences are checked for the jobs that will run
     (after only/resume), not for skipped ones. Exits 5 (naming
     every model) before staging or submitting anything when a model needs the user's OK; a job that fails
-    in ComfyUI is reported and the rest still run (the final exit code is then 1).
+    in ComfyUI is reported and the rest still run (the final exit code is then 1); when ready() then says ComfyUI is
+    gone, the run stops and the jobs not started count as failed.
     Raises ValueError for a bad job, path or catalogue id."""
     if not (submit and stage_input and check_license and catalogue is not None):
         raise TypeError("run() needs submit, stage_input, check_license and catalogue")
@@ -507,6 +510,15 @@ def run(jobs, out_root, manifest_path, only=None, resume=False, front=False, sub
             except SystemExit as e:
                 print(f"FAILED {j['id']}: {e.code}", file=sys.stderr)
                 failed.append(j["id"])
+                if ready and n < len(todo):
+                    try:
+                        ready()
+                    except SystemExit as down:  # ComfyUI is gone: every later job would fail the same way
+                        rest = [x["id"] for x in todo[n:]]
+                        failed += rest
+                        print(f"batch stopped: {down.code}. {len(rest)} job(s) not started; run the same command "
+                              "with --resume once ComfyUI is up", file=sys.stderr)
+                        break
                 continue
             if not outs:
                 print(f"FAILED {j['id']}: ComfyUI returned no image", file=sys.stderr)
