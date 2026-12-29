@@ -4,10 +4,11 @@ This file guides Claude Code (and other agents) working in this repository.
 
 ## What this is
 
-A Claude Code plugin (`.claude-plugin/`) with three skills under `skills/`:
+A Claude Code plugin (`.claude-plugin/`) with four skills under `skills/`:
 - **`local-ai-art`:** ComfyUI image, video, 3D and LoRA engine. Python in `scripts/` (`comfy.py`, `lart_art/`) with a PowerShell launcher (`comfy.ps1`).
 - **`tabletop-maps`:** battle maps. Python package `scripts/tmaps/` with the launcher `tabletop.ps1`; Blender scripts in `scripts/blender/`.
 - **`wallpaper-engine-builder`:** PowerShell 7 scripts plus a Node CDP probe reader.
+- **`motion-video`:** finished videos with HyperFrames. One Node script, `scripts/video.mjs`; versions pinned in `assets/hyperframes/`.
 
 `tools/` builds the share packages (`build_share.py`, the leak scan, `check-share.ps1` for a clean-profile install test) and generates `THIRD-PARTY.md` (`third_party.py`). The tests live in `tests/`, by skill.
 

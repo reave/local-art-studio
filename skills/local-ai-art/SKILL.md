@@ -93,6 +93,7 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Use a LoRA someone else made, or one trained earlier | `lora register FILE ...` (a downloaded one), then `txt2img --model sdxl_base --lora NAME[:0.85] [--commercial] --prompt "..."` (add `--commercial` for commercial or tabletop use) | `references/lora.md` |
 | Many images with a manifest, then a page to pick from | `batch JOBS.json --out DIR --manifest M.json [--resume]`, then `review --manifest M.json --selection S.json --out page.html` | `references/batch-and-queue.md` |
 | Work from another skill's brief | see the brief's `use` | `references/brief-format.md` |
+| Join images and clips into one finished video | use the motion-video skill | its SKILL.md |
 | Anything else (custom ComfyUI graph) | `run my_workflow.json --set 5.seed=42 --upload 11.image=C:\x.png` | `references/comfyui-basics.md` |
 
 Other commands (all take `-h`):
