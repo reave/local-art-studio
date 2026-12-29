@@ -20,7 +20,7 @@ This version sets up on **Windows 10/11 with an NVIDIA GPU** only. Linux and mac
 | Option | Meaning |
 |---|---|
 | `-Plan` (default) | Read-only: check the PC and print what would be downloaded. Nothing is written. |
-| `-Install` | Do the work. Resumable: finished files are verified by size and skipped. A new download is checked by size, and by SHA-256 when the catalogue lists one, before it is put in place. |
+| `-Install` | Do the work. Resumable: finished files are verified by size and skipped. A new download is checked by size, and by SHA-256 when the catalogue lists one, before it is put in place. To check the files already there, run `comfy verify`. |
 | `-StackDir D:\ai-art` | Install folder. Must be a local fixed drive. Default: the profile's `stack_dir` when a profile exists (so adding groups goes into the existing install; the plan says "Using the existing install at ..."), else `%USERPROFILE%\ai-art`. |
 | `-Tier auto\|full\|offload\|images` | Force a tier instead of picking one from the hardware. |
 | `-Groups paint,control,image3d` | Extra catalogue groups (any group in `assets\models.json`, opt-in ones included). Unknown names stop with exit code 2. |
@@ -124,7 +124,7 @@ One JSON file per user, outside the skill: `~/.claude/local-art-studio/local-ai-
 | `comfyui_version`, `comfyui_build`, `gpu`, `installed` | What was installed, on what, and when. |
 | `skill_dir` | This skill's folder. Other skills find the launcher through it (SKILL.md, "Using it from other skills"). `comfy.ps1` rewrites it to its own folder whenever it names a folder that is gone or different (a plugin update moves the skill). |
 | `launch_args` | Optional extra ComfyUI flags for `start`, e.g. `["--lowvram"]`. A `--listen` here overrides the launcher's 127.0.0.1; `start` prints a warning when it would make ComfyUI reachable from the network. |
-| `offline` | Optional. `start` passes `--offline` to a ComfyUI that knows it, so its web page cannot reach the internet and the paid partner nodes are not loaded. Set `false` if a custom node's page needs the internet. It does not limit what a custom node's own Python code does. |
+| `offline` | Optional. `start` passes `--offline` to a ComfyUI that knows it, so its web page cannot reach the internet and the paid partner nodes are not loaded. Set `false` if a custom node's page needs the internet. It also starts ComfyUI with Hugging Face libraries set to local files only and with web requests sent to a closed proxy port, so most custom nodes can't go online either: a node that downloads its model on first use needs `false` for that one run. Code that opens its own connections gets past this; only a Windows Firewall rule on ComfyUI's `python.exe` stops it. |
 | `licenses_accepted` | `{model id: date accepted}`, or `"migrated"` for models carried over from an older install. Written only by `comfy license accept` and the installer's `-AcceptLicenses`, both on the user's yes. |
 | `style_defaults`, `rules` | The user's standing preferences, e.g. `"style_defaults": {"tabletop-map": "sdxl_base"}` (a use and the catalogue id preferred for it). `repaint`, `repaint-sprite` (keys `repaint` and `repaint-sprite`) and `batch` jobs without a `model` read it; `txt2img` and `img2img` keep `noobai` unless `--model` is given. Other skills read it too. |
 | `dinov3_hf` | Optional. Folder holding a Hugging Face copy of DINOv3 (placed by hand: Meta gates the weights) for the LoRA identity check. |

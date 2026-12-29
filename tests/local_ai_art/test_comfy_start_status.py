@@ -161,3 +161,11 @@ def test_start_passes_offline_before_the_users_own_args(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="launched"):
         comfy.cmd_start(None)
     assert seen[-2:] == ["--offline", "--lowvram"]
+
+
+def test_offline_env_shuts_the_python_side_unless_the_profile_says_no():
+    env = {"PATH": "x", "https_proxy": "http://proxy:3128"}
+    got = comfy.offline_env({}, env)
+    assert got["HF_HUB_OFFLINE"] == "1" and got["HTTPS_PROXY"] == got["HTTP_PROXY"] == comfy.CLOSED_PORT
+    assert "https_proxy" not in got and "127.0.0.1" in got["NO_PROXY"] and got["PATH"] == "x"
+    assert comfy.offline_env({"offline": False}, env) == env
