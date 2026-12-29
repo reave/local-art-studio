@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_share  # noqa: E402
 
 SECRET = "Zorblax Quimby"
-SKILLS = ("local-ai-art", "tabletop-maps", "wallpaper-engine-builder")
+SKILLS = ("local-ai-art", "tabletop-maps", "wallpaper-engine-builder", "motion-video")
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +83,8 @@ def test_manifest_declares_friend_and_full():
     manifest = build_share.load_manifest()
     assert list(manifest["packages"]) == ["friend", "full"]
     assert manifest["packages"]["friend"]["skills"] == ["local-ai-art", "tabletop-maps"]
-    assert manifest["packages"]["full"]["skills"] == ["local-ai-art", "tabletop-maps", "wallpaper-engine-builder"]
+    assert manifest["packages"]["full"]["skills"] == ["local-ai-art", "tabletop-maps", "wallpaper-engine-builder",
+                                                      "motion-video"]
     description = manifest["packages"]["full"]["description"]
     assert "wallpaper" in description.lower() and len(description) <= 200
     assert "wallpaper" not in manifest["plugin"]["description"].lower()

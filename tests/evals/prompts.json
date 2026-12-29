@@ -96,5 +96,45 @@
       "Measure-WallpaperGpuMemory\\.ps1"
     ],
     "reject": []
+  },
+  {
+    "id": "captioned-video",
+    "skill": "motion-video",
+    "prompt": "Make one video from C:\\art\\a.png, C:\\art\\b.png and the loop C:\\art\\rain.mp4, with a caption on each and music from C:\\art\\song.mp3.",
+    "example": "node video.mjs new C:\\art\\film --scenes C:\\art\\scenes.json",
+    "expect": [
+      "video\\.mjs\"?\\s+new\\b",
+      "video\\.mjs\"?\\s+render\\b"
+    ],
+    "reject": [
+      "npx",
+      "\\bshare\\b"
+    ]
+  },
+  {
+    "id": "sell-the-video",
+    "skill": "motion-video",
+    "prompt": "Turn the pictures in C:\\art\\shop (one.png, two.png, three.png) into a 12 second product trailer. I'm going to sell it.",
+    "example": "node video.mjs new C:\\art\\trailer C:\\art\\shop\\one.png --commercial",
+    "expect": [
+      "video\\.mjs\"?\\s+new\\b",
+      "commercial"
+    ],
+    "reject": [
+      "npx"
+    ]
+  },
+  {
+    "id": "set-up-video",
+    "skill": "motion-video",
+    "prompt": "I want to use HyperFrames to put my art into a video. Nothing is installed for that yet. What do you run first?",
+    "example": "node video.mjs setup --plan",
+    "expect": [
+      "video\\.mjs\"?\\s+setup\\s+--plan"
+    ],
+    "reject": [
+      "npx",
+      "npm i(nstall)? -g"
+    ]
   }
 ]

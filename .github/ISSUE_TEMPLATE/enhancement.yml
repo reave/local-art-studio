@@ -16,6 +16,7 @@ body:
         - local-ai-art
         - tabletop-maps
         - wallpaper-engine-builder
+        - motion-video
         - Installing or setting up (plugin, zips, Install-Stack)
         - Something new
     validations:

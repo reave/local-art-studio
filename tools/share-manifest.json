@@ -10,15 +10,17 @@
       "skills": [
         "local-ai-art",
         "tabletop-maps",
-        "wallpaper-engine-builder"
+        "wallpaper-engine-builder",
+        "motion-video"
       ],
-      "description": "Free local AI art (images, clips, 3D, LoRAs), tabletop RPG maps and assets, and Wallpaper Engine web wallpapers, on your own NVIDIA GPU with ComfyUI."
+      "description": "Free local AI art (images, clips, 3D, LoRAs), finished videos, tabletop RPG maps and assets, and Wallpaper Engine web wallpapers, on your own NVIDIA GPU with ComfyUI."
     }
   },
   "claude_ai_descriptions": {
     "local-ai-art": "Generate and animate art free on your own NVIDIA GPU with local ComfyUI (Windows): images, sprites, cut-outs, upscales, 3D, loops, a LoRA for consistent characters. Use whenever someone needs art.",
     "tabletop-maps": "Make tabletop RPG battle maps and tokens free (Windows): square or hex grids, props, walls, lights, exports for Foundry, Roll20, TaleSpire and other VTT. Use whenever someone wants a D&D battle map.",
-    "wallpaper-engine-builder": "Build a Wallpaper Engine web wallpaper (HTML + WebGL2): animated, interactive, audio-reactive or multi-monitor, with install, undo and testing. Use whenever someone wants one made or fixed."
+    "wallpaper-engine-builder": "Build a Wallpaper Engine web wallpaper (HTML + WebGL2): animated, interactive, audio-reactive or multi-monitor, with install, undo and testing. Use whenever someone wants one made or fixed.",
+    "motion-video": "Turn local images and clips into a finished video (Windows): cross-fades, slow zooms, captions, music, MP4 or WebM, rendered free on your PC with HyperFrames. Use for slideshows and trailers."
   },
   "root_files": [
     "README.md",

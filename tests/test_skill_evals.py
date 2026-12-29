@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILLS = ("local-ai-art", "tabletop-maps", "wallpaper-engine-builder")
+SKILLS = ("local-ai-art", "tabletop-maps", "wallpaper-engine-builder", "motion-video")
 for folder in (ROOT / "skills" / "local-ai-art" / "scripts", ROOT / "skills" / "tabletop-maps" / "scripts",
                ROOT / "tests" / "evals"):
     if str(folder) not in sys.path:
@@ -31,6 +31,11 @@ def test_the_example_is_a_real_command(case, monkeypatch):
     launcher, *args = shlex.split(case["example"].replace("\\", "/"))
     if case["skill"] == "wallpaper-engine-builder":
         assert (ROOT / "skills" / case["skill"] / launcher).is_file()
+        return
+    if case["skill"] == "motion-video":
+        script = ROOT / "skills" / "motion-video" / "scripts" / "video.mjs"
+        assert (launcher, args[0]) == ("node", "video.mjs")
+        assert re.search(rf"^//   node video\.mjs (\S+\|)*{re.escape(args[1])}(\|| )", script.read_text(encoding="utf-8"), re.MULTILINE)
         return
     if case["skill"] == "tabletop-maps":
         import tabletop
