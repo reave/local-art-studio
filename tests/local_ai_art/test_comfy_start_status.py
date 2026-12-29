@@ -124,6 +124,9 @@ def test_status_folders_include_the_catalogue_folders():
         assert sub in comfy.STATUS_FOLDERS
     dest_folders = {m["dest"].split("/")[0] for m in MANIFEST["models"]}
     assert dest_folders <= set(comfy.STATUS_FOLDERS)
+    installer = (Path(comfy.SKILL_DIR) / "scripts" / "Install-Stack.ps1").read_text(encoding="utf-8-sig")
+    paths = installer[installer.index("local_ai_art:\n"):installer.index("extra_model_paths.yaml')")]
+    assert [f for f in dest_folders if f"{f}/\n" not in paths] == []  # else ComfyUI can't see the file
 
 
 # ---------------------------------------------------------------- start: --offline

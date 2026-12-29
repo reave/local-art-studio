@@ -7,9 +7,12 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 **Changed behaviour:** `start` now keeps ComfyUI's Python side offline too, not only its web page. A custom node that downloads its model on first use fails until you set `"offline": false` in the profile and restart ComfyUI. Code that opens its own connections is still not stopped.
 
 **local-ai-art, new:**
+- **Z-Image Turbo**, an opt-in image model (`--model zimage_turbo`, install the `zimage` group): full-sentence prompts, readable lettering, its own ControlNet, and a licence that allows selling the results. SDXL and NoobAI stay the defaults.
+- **`edit`** changes a picture by instruction ("make it night") with FLUX.2 klein, with up to three reference pictures. It needs the `edit` group.
 - `verify` checks the model files already on disk against the catalogue's SHA-256, and changes nothing.
 
 **local-ai-art, fixed:**
+- A ControlNet that doesn't belong to the chosen model is refused before anything runs.
 - `run` checks the licence of a LoRA named by a `<lora:...>` tag in a custom node, or without its file extension.
 - `repaint`, `repaint-sprite` and `cutout --clean` record the models behind their result, so a commercial video can refuse it.
 - An `upscale`, `img2img` or `animate` of a picture made with a restricted model now names that model as well. It used to look commercial-safe.

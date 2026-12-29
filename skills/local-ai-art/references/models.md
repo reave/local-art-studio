@@ -11,6 +11,21 @@ with `comfy license accept <id>` (or the installer's `-AcceptLicenses <id>`).
 `-AcceptLicenses` or `comfy license accept`) only records the acceptance: the user must still put the
 file in place by hand, and workflows that need it (for example the image3d route) won't run until they do.
 
+## Contents
+
+- images
+- video
+- animegen
+- paint
+- paint_dreamshaper
+- control
+- upscale
+- cutout
+- image3d
+- zimage
+- edit
+- Tools
+
 ## images
 
 | id | purpose | size | licence | commercial output | summary | link |
@@ -76,6 +91,23 @@ file in place by hand, and workflows that need it (for example the image3d route
 | `trellis2_shape_vae` | TRELLIS.2 structure and shape VAE | 1.10 GB | [mit](https://github.com/microsoft/TRELLIS.2/blob/main/LICENSE) | yes | MIT (Microsoft TRELLIS.2, repackaged by Comfy-Org): you may use the model and sell or publish the meshes it makes; keep the copyright notice if you redistribute the weights. | [Comfy-Org/TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2/blob/main/vae/trellis_2_shape_vae_bf16.safetensors) |
 | `trellis2_texture_vae` | TRELLIS.2 texture VAE | 948 MB | [mit](https://github.com/microsoft/TRELLIS.2/blob/main/LICENSE) | yes | MIT (Microsoft TRELLIS.2, repackaged by Comfy-Org): you may use the model and sell or publish the meshes it makes; keep the copyright notice if you redistribute the weights. | [Comfy-Org/TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2/blob/main/vae/trellis_2_texture_vae_bf16.safetensors) |
 | `dinov3_vitl` | DINOv3 ViT-L image encoder that conditions TRELLIS.2 (ComfyUI CLIPVisionLoader); required by the 3D route | 1.21 GB | [dinov3-license](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md) | restricted | Meta's DINOv3 License, not MIT (the Comfy-Org repo's MIT tag covers TRELLIS.2, not these weights; Meta's own repo is gated behind accepting this licence). It does not forbid commercial use of what you make, but using the file binds you to Meta's terms: no use by sanctioned parties or for military, weapons, nuclear or espionage purposes, no reverse engineering, pass the licence on if you share the weights, and you indemnify Meta. Also recognised under the file name(s) `dino_v3_L_naf_fp32.safetensors` (same licence). **Manual download** (the installers never fetch it): Not downloaded automatically: Meta gates these weights behind the DINOv3 License, and the installers never bypass a gated repo. Either request access on Meta's repo (https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) and follow its terms, or, after reading the DINOv3 License (https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md), fetch ComfyUI's converted redistribution yourself (https://huggingface.co/Comfy-Org/TRELLIS.2, file clip_vision/dino_v3_vit_l.safetensors; ComfyUI's TRELLIS.2 nodes expect this converted file). Put the file at <models dir>/clip_vision/dino_v3_vit_l.safetensors, then record the licence with: comfy license accept dinov3_vitl | [Comfy-Org/TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2/blob/main/clip_vision/dino_v3_vit_l.safetensors) |
+
+## zimage
+
+| id | purpose | size | licence | commercial output | summary | link |
+|---|---|---|---|---|---|---|
+| `zimage_turbo` | Opt-in general image model (Z-Image Turbo 6B, int8): full-sentence prompts, readable lettering, 8 steps. No LoRAs or negative prompts; its own ControlNet only | 6.20 GB | [apache-2.0](https://huggingface.co/Comfy-Org/Z-Image-Turbo) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Z-Image-Turbo](https://huggingface.co/Comfy-Org/Z-Image-Turbo/blob/main/split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors) |
+| `zimage_text` | Qwen3 4B text encoder used by Z-Image | 5.63 GB | [apache-2.0](https://huggingface.co/Comfy-Org/Z-Image-Turbo) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Z-Image-Turbo](https://huggingface.co/Comfy-Org/Z-Image-Turbo/blob/main/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors) |
+| `zimage_vae` | VAE used by Z-Image | 335 MB | [apache-2.0](https://huggingface.co/Comfy-Org/Z-Image-Turbo) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Z-Image-Turbo](https://huggingface.co/Comfy-Org/Z-Image-Turbo/blob/main/split_files/vae/ae.safetensors) |
+| `cn_zimage` | Z-Image union ControlNet: canny, depth, openpose, hed, scribble and mlsd guides in one model | 6.71 GB | [apache-2.0](https://huggingface.co/alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1](https://huggingface.co/alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1/blob/main/Z-Image-Turbo-Fun-Controlnet-Union-2.1-2602-8steps.safetensors) |
+
+## edit
+
+| id | purpose | size | licence | commercial output | summary | link |
+|---|---|---|---|---|---|---|
+| `klein_4b` | Edits a picture by instruction, with reference pictures (FLUX.2 klein 4B, 4 steps) | 7.75 GB | [apache-2.0](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/blob/main/split_files/diffusion_models/flux-2-klein-4b.safetensors) |
+| `klein_text` | Qwen3 4B text encoder used by FLUX.2 klein | 8.04 GB | [apache-2.0](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/blob/main/split_files/text_encoders/qwen_3_4b.safetensors) |
+| `klein_vae` | VAE used by FLUX.2 klein | 336 MB | [apache-2.0](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/blob/main/split_files/vae/flux2-vae.safetensors) |
 
 ## Tools
 

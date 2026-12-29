@@ -862,7 +862,7 @@ def gpu_apps():
 
 # Model folders `status` lists (the ones the installer's extra_model_paths.yaml maps and the catalogue uses).
 STATUS_FOLDERS = ("checkpoints", "diffusion_models", "loras", "text_encoders", "vae", "controlnet",
-                  "upscale_models", "background_removal", "clip_vision")
+                  "model_patches", "upscale_models", "background_removal", "clip_vision")
 
 
 def catalogue_status(manifest, models_dir):
@@ -1307,15 +1307,20 @@ def _check_builder_args(a, manifest, controls):
     """Fail on a bad --model / --control before anything is staged or submitted."""
     from lart_art import graphs
     try:
-        graphs.entry(manifest, a.model, "checkpoint")
-        for c in controls:
-            graphs.entry(manifest, c["model"], "controlnet")
-            if c.get("type"):
-                if c["model"] not in graphs.UNION_MODEL_IDS:
-                    raise ValueError(f"a ControlNet type only applies to the union model, not '{c['model']}'")
-                graphs.union_type(c["type"])
+        graphs.check_controls(manifest, a.model, controls)
     except ValueError as e:
         sys.exit(str(e))
+
+
+def _check_split_model(a, controls, manifest):
+    """For a model in several files (Z-Image): exit 2 when one is missing, and say when --negative does nothing."""
+    from lart_art import graphs
+    needs = graphs.parts(manifest, a.model)
+    if not needs:
+        return
+    _require_models(manifest, [a.model, *needs, *dict.fromkeys(c["model"] for c in controls)])
+    if a.negative and (a.cfg is None or a.cfg <= 1):
+        print(f"note: {a.model} ignores --negative; say what you want in the prompt instead", file=sys.stderr)
 
 
 def _prepare_loras(a, manifest, model):
@@ -1394,6 +1399,7 @@ def cmd_txt2img(a):
         _check_builder_args(a, manifest, controls)
     _prepare_loras(a, manifest, a.model)  # also the --commercial gate, which the bundled NoobAI workflow needs too
     _check_licenses(a, controls, manifest)  # before staging or submitting anything
+    _check_split_model(a, controls, manifest)
     require_up()
     w, h = (int(x) for x in a.size.lower().split("x"))
     if builder:
@@ -1421,6 +1427,7 @@ def cmd_img2img(a):
         _check_builder_args(a, manifest, controls)
     _prepare_loras(a, manifest, a.model)  # also the --commercial gate, which the bundled NoobAI workflow needs too
     _check_licenses(a, controls, manifest)  # before staging or submitting anything
+    _check_split_model(a, controls, manifest)
     require_up()
     staged = stage_input(a.image)
     if builder:
@@ -1500,6 +1507,45 @@ def cmd_upscale(a):
     wf = graphs.build_upscale(stage_input(a.image), a.model, catalogue=manifest)
     check_workflow_licenses(wf, CONFIG, manifest)
     submit(wf, a.out, a.name)
+
+
+MAX_EDIT_IMAGES = 4  # klein takes several references; more than this only dilutes them
+
+
+def cmd_edit(a):
+    """Change a picture by instruction ("make it night") with FLUX.2 klein. The first --image is edited, the others
+    are references the prompt can name (image 2, image 3)."""
+    from lart_art import graphs, provenance
+    manifest = load_manifest()
+    size = re.fullmatch(r"(\d+)x(\d+)", a.size.lower()) if a.size else None
+    if a.size and not size:
+        sys.exit(f"--size wants WIDTHxHEIGHT, got '{a.size}'")
+    try:
+        graphs.entry(manifest, a.model, "image_edit")
+    except ValueError as e:
+        sys.exit(str(e))
+    if len(a.image) > MAX_EDIT_IMAGES:
+        sys.exit(f"at most {MAX_EDIT_IMAGES} --image files (the one to edit, then references)")
+    for p in a.image:
+        _need_image(p)
+    if a.commercial:
+        # An edit is a new version of its pictures, so a restricted picture stays restricted.
+        names = [n for p in a.image for n in provenance.read(p)]
+        ids = models_in_workflow({"0": {"class_type": "record", "inputs": {"files": names}}}, manifest)
+        registry = _registry()
+        loras = [lo for lo in map(registry.for_file, names) if lo]
+        registry.check_commercial([("--commercial is set", lo) for lo in loras], "edit", "drop --commercial",
+                                  [("--commercial is set", m) for m in [a.model, *ids]], manifest)
+    require_license(a.model, CONFIG, manifest)
+    _require_models(manifest, [a.model, *graphs.parts(manifest, a.model)])
+    sizes = [image_size(p) for p in a.image]
+    size = tuple(snap16(int(v)) for v in size.groups()) if size else graphs.edit_size(sizes[0])
+    require_up()
+    staged = [(stage_input(p), s) for p, s in zip(a.image, sizes)]
+    for i in range(a.count):
+        wf = graphs.build_edit(a.model, a.prompt, staged, size, a.seed + i, steps=a.steps, catalogue=manifest)
+        check_workflow_licenses(wf, CONFIG, manifest)
+        submit(wf, a.out, a.name)
 
 
 def clean_cutout(rgba, inset=2):
@@ -1912,9 +1958,7 @@ def _repaint_prepare(a, use):
     a.model = a.model or _style_default(use)
     controls = [{"model": "cn_union", "type": "tile"}] if getattr(a, "control_tile", False) else []
     try:
-        graphs.entry(manifest, a.model, "checkpoint")
-        for c in controls:
-            graphs.entry(manifest, c["model"], "controlnet")
+        graphs.check_controls(manifest, a.model, controls)
         tone = repaint.parse_tone(a.tone) if a.tone else repaint.DEFAULT_TONE
         boxes = [repaint.parse_box(b) for b in (getattr(a, "keep", None) or [])]
     except ValueError as e:
@@ -1922,6 +1966,7 @@ def _repaint_prepare(a, use):
     _prepare_loras(a, manifest, a.model)
     a.guides = _repaint_guides(a, manifest)  # parsed and size-checked before any licence prompt
     _check_licenses(a, controls + a.guides, manifest)  # before staging or submitting anything
+    _check_split_model(a, controls + a.guides, manifest)
     _need_image(a.image)
     a.out = _repaint_out(a)  # before require_up and any staging
     # The result is a new file, so it needs its own record: the source's and guides' models, then each job's.
@@ -1938,8 +1983,7 @@ def _repaint_guides(a, manifest):
     if not guides:
         return []
     try:
-        for g in guides:
-            graphs.entry(manifest, g["model"], "controlnet")
+        graphs.check_controls(manifest, a.model, guides)
     except ValueError as e:
         sys.exit(str(e))
     _need_image(a.image)
@@ -2801,6 +2845,17 @@ def main(argv=None):
     p.add_argument("--image", required=True)
     p.add_argument("--model", default="realesrgan_x4", help="catalogue upscale model id")
     p.set_defaults(fn=cmd_upscale)
+
+    p = sp.add_parser("edit", help="change a picture by instruction, such as 'make it night' (FLUX.2 klein)"); common(p)
+    p.add_argument("--image", required=True, action="append",
+                   help="the picture to edit; repeat it for reference pictures (the prompt calls them image 2, image 3)")
+    p.add_argument("--prompt", required=True, help="what to change, and what to keep")
+    p.add_argument("--model", default="klein_4b", help="catalogue edit model id")
+    p.add_argument("--size", default=None, help="WIDTHxHEIGHT (default: the picture's shape at about 1 megapixel)")
+    p.add_argument("--steps", type=int, default=4)
+    p.add_argument("--count", type=int, default=1)
+    p.add_argument("--commercial", action="store_true", help="refuse a restricted model or a picture made with one (exit 5)")
+    p.set_defaults(fn=cmd_edit)
 
     p = sp.add_parser("cutout", help="remove the background (BiRefNet) -> RGBA PNG"); common(p)
     p.add_argument("--image", required=True)

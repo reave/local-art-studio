@@ -434,12 +434,11 @@ def check_licenses(todo, catalogue, check_license, style_defaults=None):
     Callers that do work before `run` (the pose sheet's cut-out) call this first. Returns (models, job_loras)."""
     models = [job_model(j, style_defaults) for j in todo]
     for j, m in zip(todo, models):  # unknown ids fail with a clear message before the licence prompt
-        graphs.entry(catalogue, m, "checkpoint")
-        for c in j.get("controls") or []:
-            graphs.entry(catalogue, c["model"], "controlnet")
-            if c.get("type") and c["model"] not in graphs.UNION_MODEL_IDS:
-                raise ValueError(f"job '{j['id']}': a ControlNet type only applies to the union model, "
-                                 f"not '{c['model']}'")
+        try:
+            graphs.check_controls(catalogue, m, (j.get("controls") or [])
+                                  + ([{"model": "cn_openpose"}] if j.get("pose") else []))
+        except ValueError as e:
+            raise ValueError(f"job '{j['id']}': {e}") from None
     warned = set()
     job_loras = [_job_loras(j, m, catalogue, warned) for j, m in zip(todo, models)]
     _check_commercial(todo, models, job_loras, catalogue)  # before the licence prompt

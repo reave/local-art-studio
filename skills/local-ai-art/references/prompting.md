@@ -40,6 +40,23 @@ Tag what is already in the image (outfit colours, pose, angle) and add the style
 
 Typical issues at 0.5: a hand may move (e.g. to the face), small props get added (a seat block, a visor). Re-seed or drop to 0.4.
 
+## Z-Image Turbo (`--model zimage_turbo`)
+
+Opt-in: it needs the `zimage` group. Settings come from the official workflow; not yet tested on this stack. Write full sentences, not tags: subject, setting, light, then the medium ("an oil painting of..."). Put lettering in quotes: `a wooden sign that reads "The Gilded Newt"`.
+
+- 8 steps at CFG 1 are the defaults; leave them. `--negative` does nothing at CFG 1, so describe what you do want.
+- No LoRAs. Its only ControlNet is `cn_zimage`, which takes canny, depth, openpose, hed, scribble and mlsd guides and works out which one it got: `--control cn_zimage=depth.png:0.8`. Useful strengths are about 0.65 to 1.0. The `end` value has no effect: the guide applies to every step. There is no tile or segmentation guide, so `--control-tile` needs an SDXL model.
+- Seeds vary less than with SDXL. For variety, change the prompt.
+
+## FLUX.2 klein (`edit`)
+
+Opt-in: it needs the `edit` group. Settings come from the official workflow; not yet tested on this stack. `edit --image P.png --prompt "make it night, keep the buildings as they are"`.
+
+- Say what to change and what must stay. One change per run is easier to judge than three.
+- More `--image` files are references: `--image hall.png --image banner.png --prompt "hang the banner from image 2 on the back wall of image 1"`. Four at most.
+- The result is about 1 megapixel in the picture's own shape. The whole picture is drawn again, so small details can shift. To repaint one area and keep the rest exactly, use `img2img --mask`; to go bigger, use `upscale`.
+- Pass `--commercial` for work to be sold: it refuses a picture whose record names a restricted model (exit 5).
+
 ## Wan 2.2 / AnimeGen (animate)
 
 Plain English, one or two sentences, describing **motion only** - the image already defines the look.
