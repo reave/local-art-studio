@@ -2,6 +2,19 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/). The version lives in `.claude-plugin/plugin.json`. Bump it with `python tools/bump_version.py patch|minor|major`, and merging to `main` publishes a release with the built zips.
 
+## 0.7.0 (2026-12-29)
+
+**motion-video, a new skill:** turns your images and clips into one finished video on your own PC with HyperFrames: cross-fades, slow zooms, captions, looping clips and music, rendered to MP4, WebM, MOV or GIF.
+- It is in the full package only. It needs Node.js 22.19 or newer and FFmpeg, and its own setup (`setup --plan`, then `setup --install`).
+- HyperFrames' cloud, sharing, sign-in and paid commands are refused, and its usage reporting is off.
+- A video marked commercial refuses art made with a restricted model (exit 5) when the file still records its model, and lists the files it can't check.
+
+**local-ai-art, new:**
+- `render-guides` makes the depth, line, clay and mask guides for painting over a 3D model (`.glb`, `.gltf`, `.blend` or `.obj`), from up to five sides. It needs Blender (exit 2 without it) and doesn't use the GPU.
+- It names objects that seem to float, and records each view's scale in `guides.json`.
+- It refuses `.stl` files, because guides steer an AI model.
+- A `blender` key in the profile sets which Blender it uses.
+
 ## 0.6.0 (2026-12-24)
 
 **Changed behaviour:** a commercial job now refuses a restricted checkpoint, such as NoobAI-XL, as well as a restricted LoRA (exit 5), even when its licence is accepted. Tabletop `batch` jobs count as commercial by default, so add `commercial: false` to a personal one that uses NoobAI-XL.
