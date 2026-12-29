@@ -391,7 +391,7 @@ def test_we_docs_point_at_profile_example():
 NEW_REFERENCES = ("brief-format.md", "comfyui-basics.md", "repaint-recipes.md", "animation-recipes.md",
                   "guided-3d.md", "batch-and-queue.md", "lora.md", "pixel-art.md")
 NEW_COMMANDS = ("repaint", "repaint-sprite", "upscale", "cutout", "image3d", "cut-cycle", "loop-repick", "guard",
-                "batch", "review", "make-pose-sheet", "check-guided", "pixelate", "pixel-export")
+                "batch", "review", "make-pose-sheet", "check-guided", "pixelate", "pixel-export", "render-guides")
 BRIEF_USES = ("anime", "paint", "tabletop-map", "tabletop-token", "tabletop-prop", "wallpaper-plate", "sprite",
               "loop", "model3d")
 BRIEF_KEYS = ("subject", "use", "style", "references", "size", "transparent", "grid", "commercial", "loras", "notes")

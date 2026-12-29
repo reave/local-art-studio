@@ -81,7 +81,7 @@ EDGE_TOL = 2  # (provisional until the GPU check) a figure within this many pixe
 CUT_REASON = "figure cut by the crop"
 UNSURE_REASON = "a detached piece made the crop unsure"  # a second blob or a speck beside the figure, not a cut
 POSE_SHEET_NEGATIVE = "worst quality, low quality, blurry, watermark, text, signature"  # no "multiple views"
-HEADING_CONTROLS = (("cn_depth", "depth", 0.9, 0.85), ("cn_union", "lines", 0.75, 0.8))  # guided-3d.md, step 3
+HEADING_CONTROLS = (("cn_depth", "depth", 0.9, 0.85), ("cn_union", "lines", 0.75, 0.8))  # guided-3d.md, step 2
 HEADING_DENOISE = 0.66  # guided-3d.md: stay within 0.55-0.66
 HEADING_HIRES, HEADING_HIRES_DENOISE = 1.5, 0.3
 
