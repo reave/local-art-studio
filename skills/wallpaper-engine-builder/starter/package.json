@@ -1,0 +1,11 @@
+{
+  "name": "my-wallpaper",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "guard": "node tools/guard.mjs",
+    "start": "node tools/serve.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

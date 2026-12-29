@@ -652,6 +652,47 @@ def test_roll20_writes_the_file_and_import_steps(tmp_path):
     assert "Hex grid" not in (tmp_path / "sq" / "roll20" / "ROLL20.md").read_text(encoding="utf-8")
 
 
+def test_foundry_tiles_for_roofs_and_animations(tmp_path, capsys):
+    lay = square_dungeon()
+    path = save(lay, tmp_path)
+    paint(lay, path)
+    Image.new("RGBA", (70, 140)).save(tmp_path / "r.png")
+    for name in ("water.webm", "lava.mp4"):
+        (tmp_path / name).write_bytes(b"clip")
+    box = {"x": 70, "y": 140.4, "w": 70, "h": 140}
+    lay.data["art"]["layers"] = [
+        {"kind": "anim", "path": "water.webm", "level": "L1", **box},
+        {"kind": "roof", "path": "r.png", "level": "roof", **box},
+        {"kind": "anim", "path": "lava.mp4", "mask": "lava.mask.png", "level": "L1", **box},
+        {"kind": "roof", "path": "gone.png", "level": "L1", **box},
+    ]
+    save(lay, tmp_path)
+    assert run_cli(path, "--to", "all", "--out", tmp_path / "out") == 0
+    text = capsys.readouterr().out
+    assert "lava.mp4 has no transparency" in text and "layer gone.png not found" in text
+    for scene in (tmp_path / "out" / "foundry" / "Dungeon.foundry-scene.json",
+                  tmp_path / "out" / "generic" / "foundry-scene.json"):
+        water, roof = json.loads(scene.read_text(encoding="utf-8"))["tiles"]
+        for t in (water, roof):
+            assert (t["x"], t["y"], t["width"], t["height"]) == (70, 140, 70, 140)
+            assert (t["texture"]["anchorX"], t["texture"]["anchorY"]) == (0, 0)
+            assert t["levels"] == [foundry.LEVEL_ID] and len(t["_id"]) == 16
+            assert (scene.parent / t["texture"]["src"]).is_file()
+        assert roof["occlusion"] == {"modes": [1], "alpha": 0} and roof["elevation"] > 0 and "video" not in roof
+        assert water["occlusion"]["modes"] == [] and water["elevation"] == 0 and water["video"]["loop"] is True
+
+
+def test_foundry_puts_roofs_on_the_top_playable_level():
+    lay = square_dungeon()
+    ground = lay.data["levels"][0]
+    lay.data["levels"] += [dict(ground, id="L2", elevation_ft=10), dict(ground, id="roof", elevation_ft=20)]
+    lay.data["art"] = {"map": None, "layers": [
+        {"kind": "roof", "path": "a.png", "level": "roof", "x": 0, "y": 0, "w": 9, "h": 9},
+        {"kind": "roof", "path": "porch.png", "level": "L1", "x": 0, "y": 0, "w": 9, "h": 9}]}
+    names = {lv["id"]: [ly["path"] for ly in foundry.level_layers(lay, lv)] for lv in lay.levels}
+    assert names == {"L1": ["porch.png"], "L2": ["a.png"], "roof": []}
+
+
 def test_layers_note_for_uvtt_and_foundry(tmp_path, capsys):
     lay = square_dungeon()
     path = save(lay, tmp_path)
@@ -662,7 +703,7 @@ def test_layers_note_for_uvtt_and_foundry(tmp_path, capsys):
     assert run_cli(path, "--to", "all", "--out", tmp_path / "out") == 0
     text = capsys.readouterr().out
     assert "uvtt: note: UVTT has no layers" in text
-    assert "foundry: note: Foundry tiles not written for 1 roof/animation layer" in text
+    assert "foundry: note: the Foundry scene uses 1 roof or animation tile: upload the layers folder" in text
     assert "UVTT has no secret doors; 1 secret door written as ordinary doors" in text
     assert "uvtt: note: doors start closed (1 open in the layout); open them in the VTT" in text
     assert "uvtt: note: terrain walls are written as objects_line_of_sight" in text

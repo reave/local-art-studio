@@ -17,6 +17,10 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 - `repaint`, `repaint-sprite` and `cutout --clean` record the models behind their result, so a commercial video can refuse it.
 - An `upscale`, `img2img` or `animate` of a picture made with a restricted model now names that model as well. It used to look commercial-safe.
 
+**wallpaper-engine-builder, new:** a starter project in `starter/`. It is a small working wallpaper (a night valley, a clock, windows that glow with your music) that needs only Node.js, with settings, a frame limit, tests, the `guard` and `build` commands the installer expects, and a browser preview. Put your own painting in `art/` to replace the valley.
+
+**tabletop-maps, new:** the Foundry export includes roofs and animated layers as tiles. A roof fades when a token walks under it. Upload the export's `layers` folder with the map image. Not yet tried in a running Foundry 14.
+
 ## 0.7.0 (2026-12-29)
 
 **motion-video, a new skill:** turns your images and clips into one finished video on your own PC with HyperFrames: cross-fades, slow zooms, captions, looping clips and music, rendered to MP4, WebM, MOV or GIF.

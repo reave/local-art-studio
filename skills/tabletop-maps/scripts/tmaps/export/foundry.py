@@ -13,13 +13,16 @@ import os
 import tempfile
 from pathlib import Path
 
-from . import ExportError, export_walls, find_level
+from . import ExportError, export_walls, find_level, is_roof_source
 
 CORE_VERSION = "14.370"      # the Foundry build these field names and values were checked against
 LEVEL_ID = "defaultLevel0000"
 GRID_MIN_SIZE = 20
 DISTANCE = 5
 UNITS = "ft"
+TILE_FADE = 1                # a member of a tile's occlusion.modes: the whole tile fades over a token under it
+ROOF_ELEVATION = 10          # scene units (feet): one storey, above tokens on the floor
+VIDEO_SUFFIXES = {".webm", ".mp4", ".m4v"}
 ALPHA_PER_INTENSITY = 0.5   # Foundry's default light alpha is 0.5; intensity 1 gives the default
 
 # CONST.WALL_DOOR_TYPES, WALL_DOOR_STATES, EDGE_SENSE_TYPES (WALL_SENSE_TYPES), WALL_MOVEMENT_TYPES, EDGE_DIRECTIONS
@@ -61,8 +64,44 @@ def scene_name(layout, level: dict) -> str:
     return layout.name if len(layout.levels) <= 1 else f"{layout.name} - {level['name']}"
 
 
-def to_foundry(layout, art_rel_path: str, level) -> dict:
-    """The scene document for one level; ``art_rel_path`` is the background image path as Foundry should see it."""
+def level_layers(layout, level: dict) -> list[dict]:
+    """The roof and animation layers that belong on this level's scene. Roofs made from a roof level cap the
+    building's top playable level; a roof level exported by itself has none (its map already shows them)."""
+    art = layout.data.get("art")
+    layers = [ly for ly in (art.get("layers") if isinstance(art, dict) else None) or [] if isinstance(ly, dict)]
+    if not layers or is_roof_source(layout, level):
+        return []
+    playable = [lv for lv in layout.levels if not is_roof_source(layout, lv)]
+    ids = {lv["id"] for lv in playable}
+    top = max(playable, key=lambda lv: (lv.get("elevation_ft") or 0, layout.levels.index(lv)))["id"]
+    return [ly for ly in layers
+            if (ly.get("level") if ly.get("level") in ids else top if ly["kind"] == "roof" else playable[0]["id"])
+            == level["id"]]
+
+
+def to_tile(layout, level: dict, layer: dict, src: str, index: int) -> dict:
+    """One layer as a v14 tile. In v14 ``x``, ``y`` is where the texture's anchor sits, so the anchor is written as
+    (0, 0): the tile's top-left corner, as the layout records it."""
+    roof = layer["kind"] == "roof"
+    tile = {
+        "_id": doc_id(layout.name, level["id"], "tile", index),
+        "texture": {"src": src, "anchorX": 0, "anchorY": 0, "fit": "fill"},
+        "x": _int(layer["x"]), "y": _int(layer["y"]),
+        "width": _int(layer["w"]), "height": _int(layer["h"]),
+        "elevation": ROOF_ELEVATION if roof else 0, "sort": index, "rotation": 0, "alpha": 1,
+        "hidden": False, "locked": True,
+        "occlusion": {"modes": [TILE_FADE] if roof else [], "alpha": 0},
+        "restrictions": {"light": False, "weather": roof},
+        "levels": [LEVEL_ID],
+    }
+    if Path(src).suffix.lower() in VIDEO_SUFFIXES:
+        tile["video"] = {"loop": True, "autoplay": True, "volume": 0}
+    return tile
+
+
+def to_foundry(layout, art_rel_path: str, level, tiles=()) -> dict:
+    """The scene document for one level; ``art_rel_path`` is the background image path as Foundry should see it, and
+    ``tiles`` is [(layer, its file's path as Foundry should see it)]."""
     level = find_level(layout, level)
     grid = layout.grid
     if grid.px < GRID_MIN_SIZE:
@@ -108,15 +147,30 @@ def to_foundry(layout, art_rel_path: str, level) -> dict:
         "tokenVision": True,
         "walls": walls,
         "lights": lights,
-        "tiles": [],
+        "tiles": [to_tile(layout, level, ly, src, i) for i, (ly, src) in enumerate(tiles)],
         "_stats": {"coreVersion": CORE_VERSION},
     }
 
 
-def write_foundry(layout, art_rel_path: str, level, out) -> list[str]:
-    """Write the scene JSON atomically; returns notes for the user."""
+def write_foundry(layout, art_rel_path: str, level, out, place=None) -> list[str]:
+    """Write the scene JSON atomically; returns notes for the user. ``place(path)`` copies a layer's file into the
+    export and returns its path there, or None when the file does not exist; without it no tiles are written."""
     level = find_level(layout, level)
-    doc = to_foundry(layout, art_rel_path, level)
+    notes, tiles = [], []
+    for ly in level_layers(layout, level) if place else []:
+        if ly.get("mask"):      # an opaque clip would hide the map around the water or lava
+            notes.append(f"note: animated layer {ly['path']} has no transparency, so it is not in the Foundry scene; "
+                         "run anim again with a .webm --out and ffmpeg installed")
+            continue
+        src = place(ly["path"])
+        if src is None:
+            notes.append(f"note: layer {ly['path']} not found; left out")
+            continue
+        tiles.append((ly, src))
+    if tiles:
+        notes.append(f"note: the Foundry scene uses {len(tiles)} roof or animation tile"
+                     f"{'s' if len(tiles) != 1 else ''}: upload the layers folder next to the map image")
+    doc = to_foundry(layout, art_rel_path, level, tiles)
     out = Path(out)
     fd, tmp = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".", suffix=".tmp")
     try:
@@ -130,12 +184,6 @@ def write_foundry(layout, art_rel_path: str, level, out) -> list[str]:
         except OSError:
             pass
         raise
-    notes = []
-    layers = (layout.data.get("art") or {}).get("layers") or []
-    if layers:
-        notes.append(f"note: Foundry tiles not written for {len(layers)} roof/animation layer"
-                     f"{'s' if len(layers) != 1 else ''} (the v14 tile occlusion fields are not confirmed; "
-                     f"add them with the Tile tool from the generic package's layers/)")
     if layout.grid.type != "square" and any(
             any(abs(v - round(v)) > 1e-9 for v in (*w["a"], *w["b"])) for w in level.get("walls", [])):
         notes.append("note: Foundry stores whole-pixel wall ends; hex walls moved by up to 0.5 px")

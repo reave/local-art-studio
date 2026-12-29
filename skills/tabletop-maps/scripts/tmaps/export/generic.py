@@ -21,7 +21,7 @@ def _json_bytes(data) -> bytes:
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-class _Placer:
+class Placer:
     """Gives each source file one place in the package, under ``folder``. A path inside the layout's folder keeps
     its relative path (a leading ``props/`` is not doubled); one outside it (absolute or ``..``) goes under ``external/<hash of the source>/``. Two
     different sources never share a place: a clash (for example two names differing only in case) gets ``-2``."""
@@ -164,7 +164,7 @@ def write_generic(layout, out_dir, plan=None, work=None, layout_path=None) -> li
 
     out = Path(out_dir)
     base = Path(plan.layout_path).resolve().parent
-    placer = _Placer(out, base)
+    placer = Placer(out, base)
     scene_ok = layout.grid.px >= foundry.GRID_MIN_SIZE
     if not scene_ok:
         notes_scene = (f"note: Foundry needs a grid of at least {foundry.GRID_MIN_SIZE} px (this map's px is "
@@ -194,7 +194,8 @@ def write_generic(layout, out_dir, plan=None, work=None, layout_path=None) -> li
             artcommon.write_bytes_atomic(out / f"map{suf}.hex-grid.txt", uvtt.hex_note(layout).encode("utf-8"))
         files = {"webp": webp, "png": png, "dd2vtt": dd2vtt}
         if scene_ok:
-            notes += foundry.write_foundry(layout, webp, la.level, out / scene)
+            notes += foundry.write_foundry(layout, webp, la.level, out / scene,
+                                           place=lambda p: placer.place("layers", p))
             files["foundry"] = scene
         maps[lid] = png
         level_entries.append({"id": lid, "name": la.level.get("name"), "elevation_ft": la.level.get("elevation_ft"),

@@ -6,7 +6,7 @@ the whole path: learning your screens and PC, mockups, the engine, generated art
 the wallpaper and testing it on your real desk. It was distilled from a real multi-monitor wallpaper
 project.
 
-What you get (it teaches the engine; it ships no starter project, so you create your own project repo):
+What you get (it teaches the engine; `starter/` is a small working wallpaper to copy into your own project repo):
 
 - `SKILL.md`: the workflow, hard rules and the Wallpaper Engine API facts Claude codes against.
 - `references/`:
