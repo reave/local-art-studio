@@ -17,7 +17,8 @@ Thanks for helping. This file covers the dev setup, the tests, and the rules a c
 
 - **Python:** `.\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider`. The suite is hermetic: it never calls the GPU, a running ComfyUI, `nvidia-smi` or the network.
 - **PowerShell:** run `Invoke-Pester tests` in **both** PowerShell 7 and Windows PowerShell 5.1. The launchers must work in both. wallpaper-engine-builder's scripts need PowerShell 7, and their tests skip under 5.1.
-- **Skill evals** (opt-in, uses your Claude plan): `.\.venv\Scripts\python.exe tests\evals\run_evals.py` asks Claude nine prompts and checks that it picks the right skill and command. Run it after changing a `SKILL.md`.
+- **Skill evals** (opt-in, uses your Claude plan): `.\.venv\Scripts\python.exe tests\evals\run_evals.py` asks Claude twelve prompts and checks that it picks the right skill and command. Run it after changing a `SKILL.md`.
+- **motion-video's tests** need Node.js 22.19 or newer on PATH and skip without it. They use a stand-in for HyperFrames, so nothing is installed or rendered.
 - **Blender-backed tests** skip when Blender isn't installed.
 - **The clean-install check** (opt-in, slow, downloads about 150 MB of Python packages): build a share zip with `tools\build-share.ps1`, then run `tools\check-share.ps1 -Zip <zip> -InstallTabletop`.
 
@@ -59,7 +60,7 @@ Describe what changed and why, and list the tests you ran (pytest and Pester in 
   3. When the commit reaches `main`, the **Release** workflow (`.github/workflows/release.yml`) runs the tests, builds the zips and publishes a GitHub Release `vX.Y.Z`, with the changelog section as its notes.
 - **What the release carries:**
   - `local-art-studio-X.Y.Z.zip` (local-ai-art and tabletop-maps);
-  - `local-art-studio-full-X.Y.Z.zip` (all three skills);
+  - `local-art-studio-full-X.Y.Z.zip` (all four skills);
   - one `claude-ai-<skill>-X.Y.Z.zip` per skill for the claude.ai skill upload.
 
   Pushes to `main` that don't change the version publish nothing.

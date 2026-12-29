@@ -1,0 +1,11 @@
+{
+  "name": "local-art-studio-motion-video-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The pinned packages motion-video installs into the user's local-art-studio folder.",
+  "dependencies": {
+    "@fontsource/inter": "5.2.8",
+    "gsap": "3.15.0",
+    "hyperframes": "0.10.75"
+  }
+}

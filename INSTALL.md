@@ -53,7 +53,7 @@ claude plugin marketplace add <folder you unzipped>
 claude plugin install local-art-studio@local-art-studio
 ```
 
-The first command registers the folder as a plugin source; the second installs the plugin from it. Start a new Claude Code session afterwards so it sees the skills: `local-ai-art` and `tabletop-maps`, and `wallpaper-engine-builder` if your package has it.
+The first command registers the folder as a plugin source; the second installs the plugin from it. Start a new Claude Code session afterwards so it sees the skills: `local-ai-art` and `tabletop-maps`, and `wallpaper-engine-builder` and `motion-video` if your package has them.
 
 ## 2. First run: local-ai-art (the image engine)
 
@@ -183,6 +183,21 @@ This prints your monitor layout, scaling, HDR, graphics card and Wallpaper Engin
 
 **The profile.** The skill keeps what it learns about your desk in `%USERPROFILE%\.claude\local-art-studio\wallpaper-engine-builder.json`: your screen layout, the video-memory budget you agree on, your wallpaper projects, the backup folder and standing rules. `skills\wallpaper-engine-builder\profile.example.json` shows the shape with placeholder values; you do not need to write it yourself, because the skill saves it as it goes. Like your other settings, it stays on your PC.
 
+## 6. motion-video (full package)
+
+Turns images and clips into one finished video. It needs no GPU and works without local-ai-art, but a commercial video needs local-ai-art's model list (it is in the same package).
+
+**What you need:** Node.js 22.19 or newer (`winget install OpenJS.NodeJS.LTS`) and FFmpeg (`winget install Gyan.FFmpeg`). Open a new terminal after installing either.
+
+Ask Claude: "Set up motion-video." Plan first, then install after your yes:
+
+```powershell
+node "<skill>\motion-video\scripts\video.mjs" setup --plan
+node "<skill>\motion-video\scripts\video.mjs" setup --install
+```
+
+The install puts a pinned HyperFrames (about 130 MB) in `%USERPROFILE%\.claude\local-art-studio\motion-video\` and downloads a headless Chrome from Google when it finds none. HyperFrames' usage reporting, self-update, cloud, sharing and paid commands are off. Then ask for a video: "Make a 20 second video from these five pictures, with captions."
+
 ## Where your settings live: your profile stays on your PC
 
 Your personal settings are small files outside the plugin, in `%USERPROFILE%\.claude\local-art-studio\`:
@@ -210,7 +225,7 @@ They are never part of the plugin, the zip or an update, and nothing uploads the
      ```powershell
      Remove-Item -Recurse -LiteralPath "<stack_dir>"
      ```
-4. Delete `%USERPROFILE%\.claude\local-art-studio\`. This removes your profile files (`local-ai-art.json`, `tabletop-maps.json` and, in the full package, `wallpaper-engine-builder.json`) and the `tabletop-venv` or Blender copy, if any. Then delete the unzipped plugin folder.
+4. Delete `%USERPROFILE%\.claude\local-art-studio\`. This removes your profile files (`local-ai-art.json`, `tabletop-maps.json` and, in the full package, `wallpaper-engine-builder.json`) and the `tabletop-venv`, Blender or `motion-video` copy, if any. Then delete the unzipped plugin folder.
 
 Nothing is installed system-wide: no services, no registry entries, no PATH changes.
 

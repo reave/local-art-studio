@@ -30,6 +30,10 @@ jobs:
         id: py
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.new == 'true'
+        with:
+          node-version: "24"
       - name: Test
         if: steps.ver.outputs.new == 'true'
         run: |
