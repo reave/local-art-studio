@@ -16,6 +16,7 @@
   "licenses_accepted": { "noobai": "2026-01-01" },
   "style_defaults": { "tabletop-map": "sdxl_base", "lora": "sdxl_base" },
   "dinov3_hf": "C:/Users/you/ai-art/models/dinov3",
+  "blender": null,
   "games": ["game.exe"],
   "do_not_train": ["*/hero_forge/*", "*/publisher_art/*"],
   "rules": [],

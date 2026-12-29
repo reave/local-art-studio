@@ -112,6 +112,18 @@
     ]
   },
   {
+    "id": "paint-over-a-model",
+    "skill": "local-ai-art",
+    "prompt": "I have a rough 3D model of a ship at C:\\art\\ship.glb. I want to paint over it and keep its shape. Make the guide images first.",
+    "example": "comfy.ps1 render-guides C:\\art\\ship.glb --out C:\\art\\guides",
+    "expect": [
+      "render-guides\\b.*ship\\.glb"
+    ],
+    "reject": [
+      "image3d"
+    ]
+  },
+  {
     "id": "sell-the-video",
     "skill": "motion-video",
     "prompt": "Turn the pictures in C:\\art\\shop (one.png, two.png, three.png) into a 12 second product trailer. I'm going to sell it.",

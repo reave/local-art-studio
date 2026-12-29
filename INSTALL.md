@@ -104,7 +104,7 @@ Without local-ai-art, layouts and previews still work; checks and exports then n
 
 3D output is optional; the 2D path never needs it. The textured 3D map (`export --to glb`) needs neither Blender nor a painted map: without art it uses the guide colours.
 
-**Blender** is a free program used for 3D previews, mesh repair, props and tokens from your own STL miniatures.
+**Blender** is a free program used for 3D previews, mesh repair, props and tokens from your own STL miniatures. local-ai-art's `render-guides` uses it too, to paint over a 3D model; it finds the Blender that tabletop-maps set up.
 
 - **`Setup-Tabletop.ps1 -Plan` always says whether Blender was found.** It looks in this order: the path in your profile, then `blender` on your PATH, then the newest `Blender Foundation\Blender <version>` folder under Program Files. A path in your profile that no longer exists is reported as "configured but missing" and nothing else is searched.
 - **Found:** `-Plan -Blender` says "Blender X found at <path>" and offers no download. `-Install -Blender` then only records that path in your profile.

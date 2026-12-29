@@ -12,54 +12,37 @@ Two things that need a guide: painting from a rough 3D shape or a pose (so the r
 
 A blockout is a rough mesh (boxes, cylinders, or a generated GLB from `image3d`) that fixes the shape. Blender renders passes of it; the passes steer the paint. The result keeps the silhouette and proportions, and the model supplies colour, material and detail.
 
-**1. Render passes with Blender in the background.** This skill ships no Blender script. Write a short `bpy` script and run it as (use the full path to `blender.exe` if it is not on `PATH`):
+**1. Render the guides: `render-guides`.** It needs Blender (exit code 2 without it) and nothing else: no ComfyUI, no GPU.
 
 ```powershell
-blender -b my-project/blockouts/ship.blend -P render_passes.py -- my-project/passes ObjectName
+& $comfy render-guides my-project/blockouts/ship.blend --out my-project/passes
 ```
 
-For each view the script writes three images of the same size: `<view>_depth.png` (near = white, far = black, with alpha), `<view>_normal.png` (the normal pass in camera space) and `<view>_mask.png` (the silhouette in the alpha channel). Set up:
-- hide every object except the one being rendered; render engine Eevee; transparent film; view transform `Standard` (not Filmic or AgX, which change the values);
-- emission materials so lighting does not matter: depth from the Camera Data node's View Z Depth, run through Map Range (near to 1, far to 0); normals from the Geometry node's Normal, transformed world to camera and mapped `x*0.5+0.5`; the mask from a white emission;
-- orthographic cameras for side, top, front and rear; a perspective camera for three-quarter. For orthographic views record the metres per pixel (ortho scale divided by image width) in a small JSON file, which the porthole step below needs;
-- render at the size you want the painting to be: a multiple of 16, about 1 MP. `img2img` takes its size from the init image.
+It takes a `.glb`, `.gltf`, `.blend` or `.obj` file and never changes it. For each view it writes six images of the same size, and one `guides.json` for the run:
 
-A mesh from `image3d` has an arbitrary orientation and scale. Rotate its long axis to X, level it, and scale it before rendering.
+| File | What it is | Used for |
+|---|---|---|
+| `<view>_clay.png` | Plain grey shading of the shape | The `img2img` start, so the paint keeps the silhouette |
+| `<view>_depthguide.png` | Depth on black, near = white | `cn_depth` |
+| `<view>_lineart.png` | Outline, depth steps and creases | `cn_union` with type `canny` |
+| `<view>_mask.png` | The silhouette (alpha channel) | `check-guided` |
+| `<view>_depth.png`, `<view>_normal.png` | The raw passes, with alpha | Your own scripts |
 
-**2. Turn the passes into guides.** This script (numpy, Pillow, scipy) makes three images per view: the line guide, the clay render (Lambert shading from the normals, used as the img2img start so the paint keeps the silhouette) and the depth pass flattened on black.
+| Flag | Default | Meaning |
+|---|---|---|
+| `--views` | all five | A comma list of `side`, `front`, `rear`, `top`, `threequarter`. The first four are orthographic, the last is a perspective view. `lora expand --headings` reads the folder as it is. |
+| `--size` | `1216x832` | Multiples of 16, about 1 MP. The painting gets the same size. Use a portrait size for a tall model. |
+| `--rotate X,Y,Z` | `0,0,0` | Turn the model by these degrees first. Write `270`, not `-90`: a value that starts with a minus needs the form `--rotate=-90,0,0`. |
+| `--object NAME` | everything visible | Render only this object and its children. Repeatable. |
 
-```python
-import sys
-import numpy as np
-from PIL import Image
-from scipy import ndimage
+- **Which way it faces.** The front of the model must point along +X with Z up; `side` then shows its length, with the front on the right. A character that faces -Y in Blender (a usual pose, and how a glTF model that faces its own front is imported) needs `--rotate 0,0,90`. A mesh from `image3d` has an arbitrary orientation: render `--views side,top` first, look, then pick the angles.
+- **Look at the images before painting** (`sheet "my-project\passes\*_clay.png" --out sheet.jpg`).
+- **Floating parts.** It prints a `WARNING` that names objects whose bounding box is not joined to the ground through other boxes. It cannot see a gap inside one joined mesh, or a part hovering inside another part's box, and a part that is meant to fly is listed too. With `--object` the check is off.
+- **`guides.json`** holds each view's `metres_per_pixel` (`null` for `threequarter`; the porthole step below needs it) and `coverage`, and each object's lowest and highest corner after `--rotate`. A metre is one unit of the model file, so a model at the wrong scale gives the wrong number.
+- **Never an STL miniature the user bought.** `.stl` files and files marked as made from one are refused, because the guides steer an AI model. It cannot tell when a `.blend` holds such a miniature, so ask if it looks like one.
+- **How Blender is found:** `blender` in this skill's profile, then in the tabletop-maps profile, then on PATH, then the newest one under Program Files. A profile path that no longer exists stops with exit code 2 and names the path. It runs with the user's add-ons, settings and `.blend` scripts switched off.
 
-# python guides.py PASSES_DIR VIEW: reads VIEW_depth.png (near = white, with alpha) and VIEW_normal.png;
-# writes VIEW_lineart.png, VIEW_clay.png and VIEW_depthguide.png (the depth pass flattened on black)
-d, view = sys.argv[1], sys.argv[2]
-depth = Image.open(f"{d}/{view}_depth.png").convert("RGBA")
-normal = Image.open(f"{d}/{view}_normal.png").convert("RGB")
-alpha = np.asarray(depth)[..., 3] > 10
-
-D = ndimage.gaussian_filter(np.asarray(depth.convert("L"), np.float32) / 255, 0.7)
-N = np.asarray(normal, np.float32) / 255 * 2 - 1
-edge = np.hypot(ndimage.sobel(D, 0), ndimage.sobel(D, 1)) > 0.035            # depth steps
-edge |= sum(np.hypot(ndimage.sobel(N[..., c], 0), ndimage.sobel(N[..., c], 1)) for c in range(3)) > 1.1  # creases
-edge = (edge & alpha) | (alpha ^ ndimage.binary_erosion(alpha, iterations=2))  # plus the outline
-Image.fromarray((edge * 255).astype(np.uint8)).save(f"{d}/{view}_lineart.png")
-
-light = np.array([-0.45, 0.6, 0.66]); light /= np.linalg.norm(light)
-shade = np.clip((N * light).sum(2), 0, 1) * 0.75 + 0.18                      # Lambert shading from the normals
-clay = shade[..., None] * np.array([150, 156, 168]) * 1.15                   # use the hull's own colour here
-clay[~alpha] = (8, 9, 12)
-Image.fromarray(clay.clip(0, 255).astype(np.uint8)).save(f"{d}/{view}_clay.png")
-
-flat = Image.new("RGB", depth.size, (0, 0, 0))
-flat.paste(depth.convert("RGB"), mask=depth.split()[3])
-flat.save(f"{d}/{view}_depthguide.png")
-```
-
-**3. Paint one view per image.** Start from the clay render, and give two ControlNets: depth strongly, lines a little less.
+**2. Paint one view per image.** Start from the clay render, and give two ControlNets: depth strongly, lines a little less.
 
 ```powershell
 & $comfy img2img --image my-project/passes/side_clay.png --model sdxl_base `
@@ -71,13 +54,13 @@ flat.save(f"{d}/{view}_depthguide.png")
 
 - The numbers after the guide path are `STRENGTH:END` (the share of the sampling the guide steers) and, for `cn_union`, the guide type last. `canny` is the union's type for line guides (it covers lineart too); the other names are `auto`, `openpose`, `depth`, `scribble`, `hed`, `lineart`, `mlsd`, `normal`, `segment`, `tile` and `repaint`.
 - **`--control` syntax:** `MODEL=IMAGE[:STRENGTH[:END[:TYPE]]]`, repeatable. The command splits at the first `=`, then peels `TYPE`, `END` and `STRENGTH` off the right-hand end (only while the last piece is a number or a union type name), so a Windows drive path keeps its colon: `--control "cn_depth=C:\my art\side_depth.png:0.9:0.85"` and `--control "cn_union=C:\my art\lines.png:0.75:0.8:canny"` both parse. Quote the whole argument when the path has spaces. `TYPE` goes last and only for `cn_union`. A path that ends in a bare number after a colon would be misread; rename the file.
-- **Guide size:** the skill does not resize a guide. ComfyUI resizes it to the canvas itself (by stretching or cropping; not checked here), so a guide of another shape may be distorted or cut. Give each guide the same size and shape as the canvas: for `img2img` that is the `--image` size (snapped to a multiple of 16), for `txt2img` it is `--size` (also snapped to 16). Render every pass and the clay at that size.
+- **Guide size:** the skill does not resize a guide. ComfyUI resizes it to the canvas itself (by stretching or cropping; not checked here), so a guide of another shape may be distorted or cut. Give each guide the same size and shape as the canvas: for `img2img` that is the `--image` size (snapped to a multiple of 16), for `txt2img` it is `--size` (also snapped to 16). `render-guides` makes them all one size.
 - **Denoise 0.66** repaints more than 0.55; lower keeps the clay's shapes. Stay within 0.55-0.66.
 - **One view per image.** Do not ask the model for a whole turnaround or a multi-view sheet in one picture; the views disagree. Use the same prompt and the same seed for every view of one design, and lay the views out afterwards.
 - For other models: `cn_depth` and the others are SDXL ControlNets built for `sdxl_base`. They load with `noobai` too but follow it less closely (lower the strengths a little and look at the result). No ControlNet tuned for NoobAI is catalogued; `references/model-picks.md` says why.
 - **`--out` here is a folder** (`img2img` copies ComfyUI's output files into it).
 
-**4. The porthole trick (draw scale detail into the guide).** Text prompts alone never give a 100 m ship windows at a believable size: the model paints a few big ones or none. Draw the detail into the line guide, at true scale, and the ControlNet paints it. This adds rows of small circles inside the silhouette:
+**3. The porthole trick (draw scale detail into the guide).** Text prompts alone never give a 100 m ship windows at a believable size: the model paints a few big ones or none. Draw the detail into the line guide, at true scale, and the ControlNet paints it. This adds rows of small circles inside the silhouette:
 
 ```python
 import sys
@@ -112,7 +95,7 @@ lin.save(lin_path)
 
 Keep a copy of the plain guide first. The same idea works for anything with a known scale: door rows on a wall, a grid of tiles, a rail's rivets.
 
-**5. Check the painted view against its guide: `check-guided`.**
+**4. Check the painted view against its guide: `check-guided`.**
 
 ```powershell
 & $comfy check-guided --image my-project/art/views/side.png --mask my-project/passes/side_mask.png
@@ -164,4 +147,4 @@ Strength 0.8 with the guide ending at 0.6 locks the layout and leaves the clothi
 - **Exit code 2:** a group is missing (`image3d`, or `cutout` when the input needs cutting out). The message names it.
 - The first run after a start loads several GB of models and is slow. Run `status` first, and `free` afterwards.
 
-**Using the mesh as a guide.** A generated mesh is a good blockout: import it into Blender, align it, render passes (step 1), and paint the views as above. The painting then supplies all the surface detail.
+**Using the mesh as a guide.** A generated mesh is a good blockout: render its guides (step 1, with `--rotate` to align it) and paint the views as above. The painting then supplies all the surface detail.

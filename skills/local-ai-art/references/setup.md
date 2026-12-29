@@ -128,6 +128,7 @@ One JSON file per user, outside the skill: `~/.claude/local-art-studio/local-ai-
 | `licenses_accepted` | `{model id: date accepted}`, or `"migrated"` for models carried over from an older install. Written only by `comfy license accept` and the installer's `-AcceptLicenses`, both on the user's yes. |
 | `style_defaults`, `rules` | The user's standing preferences, e.g. `"style_defaults": {"tabletop-map": "sdxl_base"}` (a use and the catalogue id preferred for it). `repaint`, `repaint-sprite` (keys `repaint` and `repaint-sprite`) and `batch` jobs without a `model` read it; `txt2img` and `img2img` keep `noobai` unless `--model` is given. Other skills read it too. |
 | `dinov3_hf` | Optional. Folder holding a Hugging Face copy of DINOv3 (placed by hand: Meta gates the weights) for the LoRA identity check. |
+| `blender` | Optional. Path to `blender.exe` for `render-guides`. `null` or missing: the tabletop-maps profile's `blender`, then PATH, then Program Files. |
 | `games` | Optional list of process names (e.g. `["game.exe"]`) that `lora train` treats as a running game and refuses to start beside. |
 | `do_not_train` | Optional list of glob patterns (matched without regard to case against an image's full path with forward slashes, and against its file name; `*` also crosses folders). `lora add` refuses any image that matches, and any image with a `<file>.source.json` sidecar saying `{"ai": false, "source": "user-stl"}` or a `.stl` path. |
 | `style_defaults["lora"]` | Optional: the catalogue checkpoint id a new LoRA is trained on by default. |

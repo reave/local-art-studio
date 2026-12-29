@@ -33,6 +33,8 @@ Commands
                                  first (exit 5), results + a shared manifest are merged safely (--resume, --only).
   review    --manifest M --selection S --out review.html   Standalone HTML review page; marks rejects.
   make-pose-sheet --out P.png    Front / 3-4 / side / back OpenPose skeleton sheet for the OpenPose ControlNet.
+  render-guides MODEL --out DIR  Depth, normal, line, clay and mask guides of a 3D model from up to five sides, with
+                                 Blender on the CPU (exit 2 without Blender). Lists parts that seem to float.
   check-guided --image P --mask M   IoU / fill / spill of a painted image against its guide silhouette.
   guard     check|approve|baseline PATH...   Asset guard: check files against artguard.json, record approvals.
   license   list | accept ID     Model licences: which need the user's OK, and record that OK.
@@ -2544,6 +2546,37 @@ def cmd_make_pose_sheet(a):
     print("output", a.out)
 
 
+def cmd_render_guides(a):
+    """Render a 3D model's guide images with Blender; see lart_art.passes."""
+    from lart_art import blender, passes
+    try:
+        res = passes.render(a.model, a.out, CONFIG, views=passes.parse_views(a.views), size=passes.parse_size(a.size),
+                            objects=a.object or [], rotate=passes.parse_rotate(a.rotate))
+    except blender.BlenderMissing as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    except (passes.PassError, OSError) as e:
+        sys.exit(f"render-guides: {e}")
+    lo = [min(o["min"][i] for o in res["objects"]) for i in range(3)]
+    hi = [max(o["max"][i] for o in res["objects"]) for i in range(3)]
+    print(f"objects {len(res['objects'])}  size {' x '.join(f'{h - l:.3g}' for l, h in zip(lo, hi))} (X x Y x Z)  "
+          f"lowest point Z {lo[2]:.3g}")
+    for view, v in res["views"].items():
+        scale = f"{v['metres_per_pixel']:.4g} metres per pixel" if v["metres_per_pixel"] else "perspective"
+        print(f"{view}: {scale}, covers {v['coverage']:.1%} of the frame")
+        if v["coverage"] < passes.MIN_COVERAGE:
+            print(f"WARNING: {view} is too small in the frame for check-guided; use another --size shape")
+    if res.get("instancers"):
+        print(f"WARNING: left out the copies made by {', '.join(res['instancers'][:10])}: instances are not rendered. "
+              "In Blender, use Object > Apply > Make Instances Real and save first.")
+    if res["floating"]:
+        names = ", ".join(res["floating"][:10]) + (", ..." if len(res["floating"]) > 10 else "")
+        print(f"WARNING: {len(res['floating'])} object(s) touch nothing that reaches the ground: {names}. "
+              "Look at the side and front views.")
+    for f in res["files"]:
+        print("output", f)
+
+
 def cmd_check_guided(a):
     """Score a painted image against its guide silhouette; exit 1 when it does not pass."""
     import numpy as np
@@ -2837,6 +2870,17 @@ def main(argv=None):
     p.add_argument("--size", default="1536x768", help="WxH of the whole sheet (default 1536x768)")
     p.add_argument("--build", default="neutral", choices=("female", "male", "neutral"))
     p.set_defaults(fn=cmd_make_pose_sheet)
+
+    p = sp.add_parser("render-guides", help="depth, normal, line, clay and mask guides of a 3D model (needs Blender)")
+    p.add_argument("model", help="a .glb, .gltf, .blend or .obj file (never an STL miniature)")
+    p.add_argument("--out", required=True, help="folder for the images and guides.json")
+    p.add_argument("--views", default="side,front,rear,top,threequarter", help="comma-separated (default: all five)")
+    p.add_argument("--size", default="1216x832", help="WxH in multiples of 16; the painting gets the same size")
+    p.add_argument("--object", action="append", metavar="NAME",
+                   help="render only this object and its children, repeatable (default: everything visible)")
+    p.add_argument("--rotate", default="0,0,0", metavar="X,Y,Z",
+                   help="turn the model by these degrees first, so its front points along +X and Z is up")
+    p.set_defaults(fn=cmd_render_guides)
 
     p = sp.add_parser("check-guided", help="score a painted image against its guide silhouette (exit 1 on fail)")
     p.add_argument("--image", required=True, help="the painted image")
