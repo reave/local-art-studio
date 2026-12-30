@@ -80,6 +80,8 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Paint from a pose sheet or a blockout's depth and line guides | `make-pose-sheet --out P.png`, then `txt2img`/`img2img --control cn_openpose=P.png:0.8:0.6` | `references/guided-3d.md` |
 | Turn a 3D model into depth, line, clay and mask guides, from five sides (needs Blender) | `render-guides MODEL.glb --out DIR [--views side,threequarter] [--rotate 0,0,90]` | `references/guided-3d.md` |
 | Film 3D models as anime-lit shots with camera moves (needs Blender 5.0+) | `render-shots SHOTS.json --out DIR --still`, then without `--still` | `references/cinematic.md` |
+| One prompt to a finished 3D film | `film new`, `film round`, `film judge`, `film finish` | `references/film-loop.md` |
+| 3D models from a script | `build-model SCRIPT.py --out DIR` | `references/film-loop.md` |
 | Check a painted view against its guide silhouette | `check-guided --image P --mask M` | `references/guided-3d.md` |
 | Image to 3D: a vertex-coloured, untextured GLB of about 700k faces | `image3d --image CUTOUT.png` | `references/guided-3d.md` |
 | Animate an image (one-shot clip) | `animate --image P --prompt "<motion>"` | `references/animation-recipes.md` |
@@ -91,6 +93,8 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Real pixel art from a pixel-art-looking image or clip: one grid, one locked palette, no GPU | `pixelate IMAGE_OR_CLIP --out OUT [--key green] [--palette P.hex or --colors 16] [--cell N or --grid-from EARLIER_RUN] [--strict]` | `references/pixel-art.md` |
 | Pixel-art frames to MP4, GIF, still and frame sheet, enlarged by whole numbers only, no GPU | `pixel-export FRAMES_DIR --out DIR [--fps 15] [--scale N or --size WxH] [--bg RRGGBB]` | `references/pixel-art.md` |
 | Stop a new version from replacing a better one | add `--guard` to `cut-cycle`, `loop-repick`, `repaint` or `repaint-sprite`; or `guard check\|baseline\|approve PATH` | `references/animation-recipes.md` ("The asset guard") |
+| Same picture again, exactly | Give the user the saved file. To re-render and check it: `repeat PICTURE.png` | `repeat -h` |
+| Keep a character, costume, ship or set the same in every picture | `design new DIR --master P --part hair="short, silver" ... --said "..."` once, then `design sheet`, `design judge` and `design check` for every new picture; redo any that drift | `design -h` |
 | Keep a character, outfit or object consistent across many images (train a LoRA) | `lora new NAME --kind character --trigger WORD --class "1girl"`, `lora add`, `lora expand`, `lora gate`, `lora build`, `lora approve`, `lora train --detach`, `lora eval`, `lora pick`; then `--lora NAME` | `references/lora.md` |
 | Keep a house style consistent | the same, with `lora new NAME --kind style --trigger WORD` and 25 or more varied images | `references/lora.md` |
 | Use a LoRA someone else made, or one trained earlier | `lora register FILE ...` (a downloaded one), then `txt2img --model sdxl_base --lora NAME[:0.85] [--commercial] --prompt "..."` (add `--commercial` for commercial or tabletop use) | `references/lora.md` |

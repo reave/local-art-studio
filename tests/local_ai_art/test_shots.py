@@ -14,7 +14,7 @@ import comfy
 from lart_art import blender, shots
 from lart_art.shots import shot_math
 
-SUBJECT = {"base": (0, 0, 0), "height": 1.7, "face": (0, 0, 1.56), "facing": 0.0}
+SUBJECT = {"base": (0, 0, 0), "height": 1.7, "face": (0, 0, 1.56), "facing": 0.0, "middle": (0, 0, 0.85), "size": 1.9}
 
 
 def _glb(path, extensions=None, materials=(), nodes=()):
@@ -89,6 +89,32 @@ def cli(monkeypatch):
     return run
 
 
+def test_a_crash_partway_goes_on_with_the_missing_frames(film, fake, monkeypatch, tmp_path):
+    crashes = []
+
+    def run(exe, script, args, timeout_s=0):
+        job = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+        if len(crashes) < 2:
+            crashes.append(job["render"])
+            for i in job["render"][:4]:
+                Image.new("RGB", job["size"]).save(Path(job["out"]) / f"f_{i + 1:05d}.png")
+            (Path(job["out"]) / f"f_{i + 1:05d}.png").write_bytes(b"half a pict")
+            return subprocess.CompletedProcess([], -11, "", "a warning")
+        return fake(exe, script, args)
+
+    monkeypatch.setattr(blender, "run", run)
+    said = []
+    shots.render(shots.load(film()), tmp_path / "o", {}, say=said.append)
+    assert crashes == [list(range(12)), list(range(3, 12))] and fake.jobs[0]["render"] == list(range(6, 12))
+    assert sum("stopped partway" in s for s in said) == 2 and (tmp_path / "o" / "one.mp4").read_bytes() == b"12"
+
+
+def test_a_crash_that_makes_no_progress_ends_the_run(film, fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(blender, "run", lambda *a, **k: subprocess.CompletedProcess([], -11, "", "a warning"))
+    with pytest.raises(shots.ShotError, match=r"without a reason \(code -11\)"):
+        shots.render(shots.load(film()), tmp_path / "o", {})
+
+
 # ---------------------------------------------------------------- the shot file
 @pytest.mark.parametrize("keys, why", [
     ({"shot": []}, "unknown key shot"), ({"shots": []}, "1 to 100"), ({"models": []}, "at least one model"),
@@ -160,6 +186,14 @@ def test_a_crane_never_starts_under_the_floor():
         for frame in shot_math.FRAMES:
             path = [shot_math.camera(_cam(move=move, frame=frame, amount=3, tilt=-10), SUBJECT, t / 10)[0][2] for t in range(11)]
             assert min(path) > 0.09 and max(path) - min(path) > 0.5
+
+
+def test_fit_shows_all_of_a_long_flat_subject_from_any_side():
+    ship = {**SUBJECT, "height": 10, "middle": (0, 0, 5), "size": math.hypot(100, 10)}
+    for angle in (0, 45, 90):
+        for aspect in (16 / 9, 9 / 16):
+            shown = shot_math.camera({**_cam(move="static", frame="fit", angle=angle), "aspect": aspect}, ship, 0)[2]
+            assert shown * aspect > 100 and shown > 10
 
 
 def test_an_explicit_path_starts_and_ends_where_it_says():
