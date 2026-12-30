@@ -446,7 +446,9 @@ class Air:
         mat = bpy.data.materials.new("lart-air")
         mat.use_nodes = True
         mat.node_tree.nodes.clear()
-        finish(mat, Nodes(mat.node_tree), (*[c * bright for c in colour or look["rim"]], 1), 1.0)
+        n = Nodes(mat.node_tree)
+        near = n.new("ShaderNodeCameraData").outputs["View Distance"]     # a drop right at the lens would fill the picture
+        finish(mat, n, (*[c * bright for c in colour or look["rim"]], 1), n.step(near, 0.5 * h, 0.9 * h))
         self.mesh.materials.append(mat)
         obj = bpy.data.objects.new("lart-air", self.mesh)
         obj.visible_shadow = False
