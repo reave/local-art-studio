@@ -43,6 +43,10 @@ Commands
                                  Blender on the CPU (exit 2 without Blender). Lists parts that seem to float.
   render-shots SHOTS.json --out DIR   Anime-lit shots with camera moves from 3D models, one MP4 per shot, with Blender
                                  (exit 2 without it). Look at --still first. Uses the GPU, not ComfyUI.
+  retarget MOVES.glb CHARACTER.vrm --out FILE.vrm [--clip NAME]...
+                                    Put another skeleton's animations on a character. --list shows what MOVES holds.
+  fight FIGHT.json --out DIR        Two characters trade blows: times each hit and stands them so that it lands.
+                                    Exit 1 when a blow misses or goes through (references/fight.md).
   build-model SCRIPT.py --out DIR   Run a modelling script in Blender; each collection it makes becomes a GLB.
   film      new | round | judge | status | say | finish   The loop from one prompt to a finished 3D film: rounds,
                                  limits, verdicts, and consistency as a gate (references/film-loop.md).
@@ -3022,6 +3026,35 @@ def cmd_build_model(a):
         print("output", f)
 
 
+def cmd_retarget(a):
+    """Animations from another skeleton onto a VRM character; see lart_art.retarget."""
+    from lart_art import retarget
+    try:
+        moves = retarget.Rig(a.moves)
+        if a.list:
+            print("\n".join(moves.clips()) or "no animations")
+            return
+        if not a.character or not a.out:
+            sys.exit("retarget: give the character's VRM file and --out, or --list")
+        retarget.build(moves, a.character, a.out, a.clip, a.hands)
+    except (retarget.RetargetError, OSError) as e:
+        sys.exit(f"retarget: {e}")
+    print("output", a.out)
+
+
+def cmd_fight(a):
+    """Two characters trade blows; see lart_art.fight."""
+    from lart_art import fight, retarget
+    try:
+        files, failed = fight.build(a.fight, a.out)
+    except (retarget.RetargetError, OSError) as e:
+        sys.exit(f"fight: {e}")
+    for f in files:
+        print("output", f)
+    if failed:
+        sys.exit(f"fight: {len(failed)} of the shots don't hold up: {', '.join(failed)}")
+
+
 def cmd_film(a):
     """The film loop; see lart_art.film."""
     from lart_art import blender, film, shots
@@ -3512,6 +3545,20 @@ def main(argv=None):
     p.add_argument("--out", required=True, help="folder for the GLB files")
     p.add_argument("--max-minutes", type=float, default=10, help="stop the script after this long (default 10)")
     p.set_defaults(fn=cmd_build_model)
+
+    p = sp.add_parser("retarget", help="put another skeleton's animations on a VRM character")
+    p.add_argument("moves", help="a GLB, VRM or VRMA file with the animations")
+    p.add_argument("character", nargs="?", help="the character, a VRM file; it is not changed")
+    p.add_argument("--out", help="the new VRM file")
+    p.add_argument("--clip", action="append", help="only this animation, repeatable (default: all)")
+    p.add_argument("--hands", choices=("fist", "relaxed", "open"), default="relaxed", help="the fingers, when the animations have none")
+    p.add_argument("--list", action="store_true", help="only list the animations")
+    p.set_defaults(fn=cmd_retarget)
+
+    p = sp.add_parser("fight", help="two characters trade blows, one animation for each shot")
+    p.add_argument("fight", help="the fight file (references/fight.md)")
+    p.add_argument("--out", required=True, help="folder for the two characters' new files")
+    p.set_defaults(fn=cmd_fight)
 
     p = sp.add_parser("film", help="the loop from one prompt to a finished 3D film (references/film-loop.md)")
     act = p.add_subparsers(dest="action", required=True)

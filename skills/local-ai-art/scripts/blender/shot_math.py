@@ -26,6 +26,19 @@ def _lerp(a, b, t):
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
+def together(subjects):
+    """Several subjects as one, seen from the way the first one looks."""
+    def mean(key):
+        return [sum(s[key][i] for s in subjects) / len(subjects) for i in range(3)]
+    floor = min(s["base"][2] for s in subjects)
+    height = max(s["base"][2] + s["height"] for s in subjects) - floor
+    middle = mean("middle")
+    long = 2 * max(math.dist(s["middle"][:2], middle[:2]) + math.sqrt(max(s["size"] ** 2 - s["height"] ** 2, 0)) / 2 for s in subjects)
+    base = mean("base")
+    return {**subjects[0], "base": [base[0], base[1], floor], "height": height, "face": mean("face"),
+            "middle": [middle[0], middle[1], floor + height / 2], "size": math.hypot(height, long)}
+
+
 def camera(cam, subject, t):
     """(position, the point it looks at, the vertical size of the picture there) at time t (0 = start, 1 = end)."""
     k = ease(t, cam["ease"])

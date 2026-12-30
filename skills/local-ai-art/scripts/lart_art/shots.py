@@ -120,8 +120,10 @@ def _camera(value, where, names):
            "lens": _number(value.get("lens", 50), f"{where}.lens", 8, 400),
            "fstop": _number(value.get("fstop", 2.8), f"{where}.fstop", 0, 64),
            "ease": _choice(value.get("ease", "smooth"), ("smooth", "linear"), f"{where}.ease")}
-    if "subject" in value and value["subject"] not in names:
-        raise ShotError(f"{where}.subject '{value['subject']}' is not one of the models ({', '.join(names) or 'none'})")
+    if "subject" in value:
+        wanted = value["subject"] if isinstance(value["subject"], list) else [value["subject"]]
+        if not wanted or any(n not in names for n in wanted):
+            raise ShotError(f"{where}.subject '{value['subject']}' is not one of the models ({', '.join(names) or 'none'}), nor a list of them")
     path = [k for k in ("from", "to", "look_from", "look_to") if k in value]
     if path:
         if "from" not in value or "look_from" not in value:

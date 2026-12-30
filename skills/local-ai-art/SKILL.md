@@ -82,6 +82,8 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Film 3D models as anime-lit shots with camera moves (needs Blender 5.0+) | `render-shots SHOTS.json --out DIR --still`, then without `--still` | `references/cinematic.md` |
 | One prompt to a finished 3D film | `film new`, `film round`, `film judge`, `film finish` | `references/film-loop.md` |
 | 3D models from a script | `build-model SCRIPT.py --out DIR` | `references/film-loop.md` |
+| Animations onto a VRM character | `retarget` | `references/fight.md` |
+| Two characters in a fight | `fight` | `references/fight.md` |
 | Check a painted view against its guide silhouette | `check-guided --image P --mask M` | `references/guided-3d.md` |
 | Image to 3D: a vertex-coloured, untextured GLB of about 700k faces | `image3d --image CUTOUT.png` | `references/guided-3d.md` |
 | Animate an image (one-shot clip) | `animate --image P --prompt "<motion>"` | `references/animation-recipes.md` |
