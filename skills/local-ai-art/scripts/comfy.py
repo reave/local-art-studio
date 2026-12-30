@@ -21,6 +21,8 @@ Commands
   image3d   --image P            Image -> GLB with TRELLIS.2 (cuts out first unless the image has alpha).
                                  Needs the hand-placed DINOv3 encoder (exit 7), 24 GB video memory (exit 3).
   run       WORKFLOW.json        Any API-format workflow; --set NODE.INPUT=JSON, --upload NODE.INPUT=FILE.
+  repeat    PICTURE.png          Render a saved picture again from the record inside it, then compare every pixel with
+                                 the original (exit 1 when they differ). Not for clips or repaint results.
   polish-loop VIDEO              Drop the duplicate last frame and blend the tail into frame 0.
   inspect   VIDEO                Frame strip JPG + motion / loop-seam numbers (lets you "see" a video).
   sheet     IMG... --out F.jpg   Labelled contact sheet of images.
@@ -44,6 +46,8 @@ Commands
                                  limits, verdicts, and consistency as a gate (references/film-loop.md).
   check-guided --image P --mask M   IoU / fill / spill of a painted image against its guide silhouette.
   guard     check|approve|baseline PATH...   Asset guard: check files against artguard.json, record approvals.
+  design    new|sheet|judge|check DIR   Lock an approved character, costume, ship or set, and pass a new picture only
+                                 when every part of it was looked at and none has drifted (exit 1 otherwise).
   license   list | accept ID     Model licences: which need the user's OK, and record that OK.
                                  Run `accept` only after the user has agreed to that licence in chat.
 
@@ -781,9 +785,9 @@ def _in_queue(pid):
     return any(pid in job for kind in ("queue_running", "queue_pending") for job in q.get(kind) or [])
 
 
-def submit(wf, out_dir, label, front=False):
+def submit(wf, out_dir, label, front=False, fresh=()):
     """Queue a workflow (front=True: ahead of the queue), wait for it, copy its outputs into out_dir.
-    Returns the copied paths."""
+    fresh: node ids that must really run; exit when ComfyUI reused an earlier result of one. Returns the copied paths."""
     from lart_art import provenance
     t0 = time.time()
     try:
@@ -816,6 +820,8 @@ def submit(wf, out_dir, label, front=False):
     if st.get("status_str") != "success":
         msgs = [m for m in st.get("messages", []) if m[0] == "execution_error"]
         sys.exit(f"generation failed: {json.dumps(msgs or st)[:1500]}")
+    if any(m[0] == "execution_cached" and set(fresh) & set(m[1].get("nodes") or []) for m in st.get("messages", [])):
+        sys.exit("ComfyUI reused steps of an earlier run, so this was not a new render. Run the command again")
     os.makedirs(out_dir, exist_ok=True)
     copied = []
     for out in h[pid]["outputs"].values():
@@ -1103,7 +1109,8 @@ def cmd_clean(a):
         print("nothing to clean")
         return
     if not a.yes:
-        print("nothing deleted. A result whose copy was since moved or deleted exists only here. "
+        print("nothing deleted. A result whose copy was since moved or deleted exists only here, "
+              "and `repeat` then needs the source pictures given again. "
               "To delete these files: comfy clean --yes")
         return
     if is_up():
@@ -1964,6 +1971,136 @@ def cmd_run(a):
         nid, inp = key.split(".", 1)
         wf[nid]["inputs"][inp] = stage_input(fp)
     submit(wf, a.out, a.name)
+
+
+# ---------------------------------------------------------------- repeat
+def saved_graph(path):
+    """The ComfyUI graph recorded in a picture; exits when there is none (a clip, a repaint, an edited copy)."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            wf = json.loads(im.info.get("prompt") or "null")
+    except (OSError, ValueError):
+        wf = None
+    if not (isinstance(wf, dict) and wf and all(isinstance(n, dict) and "class_type" in n for n in wf.values())):
+        sys.exit(f"{path} holds no ComfyUI record, so it can't be rendered again. Only pictures straight from ComfyUI "
+                 "have one: not clips, repaint results, cleaned cut-outs or copies saved by another program")
+    return wf
+
+
+def _restage(wf, sources):
+    """Point the graph at its source pictures: the copies still in ComfyUI's input folder, else the files in
+    `sources` with the same name. Exits, naming them, when one is in neither place."""
+    given = {os.path.basename(p): p for p in sources}
+    staged, missing = {}, []
+    for node in wf.values():
+        for key, v in (node.get("inputs") or {}).items():
+            # filename_prefix is where the result is saved ("claude/txt2img"), not a picture to read
+            if key == "filename_prefix" or not (isinstance(v, str) and v.startswith("claude/")):
+                continue
+            if v not in staged and not os.path.isfile(os.path.join(COMFY, "input", *v.split("/"))):
+                own = re.sub(r"^[0-9a-f]{8}_", "", _file_name(v))  # stage_input puts 8 hex digits in front
+                if own not in given:
+                    missing.append(own)
+                    continue
+                staged[v] = stage_input(given[own])
+            node["inputs"][key] = staged.get(v, v)
+    if missing:
+        sys.exit(f"the picture was made from {', '.join(dict.fromkeys(missing))}, and ComfyUI's copy is gone "
+                 "(`clean` deletes them). Give the original with --source FILE")
+
+
+def pixel_difference(a, b):
+    """None when two pictures have the same size, mode and pixels, else (share of pixels that differ, in words)."""
+    import numpy as np
+    from PIL import Image
+    with Image.open(a) as x, Image.open(b) as y:
+        if (x.size, x.mode) != (y.size, y.mode):
+            return 1.0, f"{x.size[0]}x{x.size[1]} {x.mode} against {y.size[0]}x{y.size[1]} {y.mode}"
+        d = np.abs(np.asarray(x).astype(int) - np.asarray(y).astype(int))
+    if not d.any():
+        return None
+    changed = (d.max(axis=2) if d.ndim == 3 else d) > 0
+    return float(changed.mean()), f"{changed.sum()} of {changed.size} pixels differ, by up to {d.max()} of 255"
+
+
+SEEDS = ("seed", "noise_seed")
+
+
+def _seeded(wf):
+    """Ids of the nodes that take a seed, and of every node that uses their result."""
+    found = {k for k, n in wf.items() if any(isinstance((n.get("inputs") or {}).get(s), int) for s in SEEDS)}
+    while True:
+        more = {k for k, n in wf.items() if k not in found and any(
+            isinstance(v, list) and v and str(v[0]) in found for v in (n.get("inputs") or {}).values())}
+        if not more:
+            return found
+        found |= more
+
+
+def _warm_up(wf):
+    """`wf` with another seed, shown instead of saved: running it loads the models without
+    leaving a result of `wf` itself in ComfyUI's cache."""
+    out = {}
+    for nid, node in wf.items():
+        inputs = dict(node.get("inputs") or {})
+        for key in SEEDS:
+            if isinstance(inputs.get(key), int):
+                inputs[key] = inputs[key] + 1 if inputs[key] < 2**63 else 0
+        out[nid] = {**node, "inputs": inputs}
+        if node["class_type"] == "SaveImage":
+            out[nid] = {"class_type": "PreviewImage", "inputs": {"images": inputs.get("images")}}
+    return out
+
+
+def cmd_repeat(a):
+    """Render a saved picture again from its own record and compare the two, pixel by pixel. The same settings give a
+    slightly different picture when the models were just loaded than when they were already in use, and the record
+    doesn't say which it was, so each case is tried until one matches."""
+    import contextlib, io, tempfile
+    _need_image(a.image)
+    for p in a.source or []:
+        _need_image(p)
+    wf = saved_graph(a.image)
+    check_workflow_licenses(wf, CONFIG, load_manifest())
+    require_up()
+    _restage(wf, a.source or [])
+    seeded = _seeded(wf)
+    tries = [("models just loaded", False, set(wf))]
+    if seeded:  # without a seed (an upscale, a cut-out) there is no other render to warm up with
+        tries.append(("models already in use", True, seeded))
+    best = None
+    with tempfile.TemporaryDirectory(prefix="lart-repeat-") as work:
+        for n, (case, warm, fresh) in enumerate(tries):
+            print(f"rendering again: {case} ...", flush=True)
+            with contextlib.redirect_stdout(io.StringIO()):  # submit's `output` lines name temporary copies
+                cmd_free(a)  # also empties ComfyUI's cache: an unchanged graph would hand back the old file
+                if warm:
+                    submit(_warm_up(wf), work, "")
+                paths = [p for p in submit(wf, os.path.join(work, str(n)), a.name or "repeat", fresh=fresh)
+                         if p.lower().endswith(".png")]
+            if not paths:
+                sys.exit("the job produced no picture to compare")
+            for p in paths:
+                diff = pixel_difference(a.image, p)
+                if best is None or diff is None or diff[0] < best[0]:
+                    best = (diff[0] if diff else 0.0, diff[1] if diff else None, case, p)
+                if diff is None:
+                    break
+            if best[1] is None:
+                break
+            print(f"  {best[1]}" if len(paths) == 1 and best[3] == paths[0] else "  no match", flush=True)
+        os.makedirs(a.out, exist_ok=True)
+        kept = os.path.join(a.out, os.path.basename(best[3]))
+        shutil.copy(best[3], kept)
+    print("output", kept)
+    if best[1] is None:
+        print(f"identical: every pixel of {kept} matches {a.image} ({best[2]})")
+        return
+    sys.exit(f"NOT identical to {a.image}: at best {best[1]} ({best[2]}). The settings were the same, so something under "
+             "them changed: a model or LoRA file replaced under the same name, a source picture, ComfyUI, PyTorch, the "
+             "GPU driver, the launch options or how the models sat in memory. The original file is the only certain "
+             "copy: keep it")
 
 
 # ---------------------------------------------------------------- repaint, repaint-sprite
@@ -2874,6 +3011,57 @@ def cmd_check_guided(a):
 
 
 # ---------------------------------------------------------------- CLI
+def _design_part(text, judging):
+    """hair="short, silver" -> ("hair", words); when judging, eyes=drift:yellow -> ("eyes", (result, reason))."""
+    name, eq, value = text.partition("=")
+    if not (eq and name.strip() and value.strip()):
+        sys.exit(f"--part wants NAME={'same|drift:WHY|hidden:WHY|unsure:WHY' if judging else 'WORDS'}, got '{text}'")
+    if not judging:
+        return name.strip(), value
+    result, _, why = value.partition(":")
+    return name.strip(), (result.strip(), why)
+
+
+def cmd_design(a):
+    """The design check (lart_art.design): lock, side-by-side sheet, recorded answers, verdict."""
+    from lart_art import design
+    given = [_design_part(p, a.action == "judge") for p in a.part or []]
+    parts = dict(given)
+    if len(parts) != len(given):
+        sys.exit("each --part may be given only once")
+    try:
+        if a.action == "new":
+            d = design.new(a.dir, a.master or [], parts, a.said)
+            print(f"design locked in {a.dir}: {len(d['masters'])} master(s), parts: {', '.join(d['parts'])}")
+            return
+        if a.action == "sheet":
+            if not a.out:
+                sys.exit("design sheet needs --out FOLDER")
+            for n, p in enumerate(a.pictures, 1):  # numbered: two folders may hold the same file name
+                stem = os.path.splitext(os.path.basename(p))[0]
+                print("output", design.sheet(a.dir, p, os.path.join(a.out, f"{n:02d}-{stem}-check.jpg")))
+            if not a.pictures:
+                sys.exit("no pictures given")
+            return
+        if a.action == "judge":
+            if len(a.pictures) != 1:
+                sys.exit("design judge takes one picture at a time: look at it, then answer for each part")
+            design.judge(a.dir, a.pictures[0], parts)
+        res = design.check(a.dir, a.pictures)
+    except (design.DesignError, OSError) as e:
+        sys.exit(str(e))
+    if a.json:
+        print(json.dumps(res, indent=1, ensure_ascii=False))
+    else:
+        for x in res["pictures"]:
+            print(f"{x['result']:<11} {x['file']}")
+            for name, v in x["parts"].items():
+                if v["result"] != "same":
+                    print(f"  {name}: {v['result']}: {v['reason']}")
+    if not res["ok"]:
+        sys.exit(1)
+
+
 def _utf8_streams():
     """Piped stdout/stderr default to the ANSI code page (cp1252), and comfy.ps1's `python -I` ignores
     PYTHONIOENCODING: printing a CJK path would raise UnicodeEncodeError. Write UTF-8 instead."""
@@ -3126,6 +3314,14 @@ def main(argv=None):
     p.add_argument("--upload", action="append", help="NODE.INPUT=local-image-path (staged into ComfyUI input)")
     p.set_defaults(fn=cmd_run)
 
+    p = sp.add_parser("repeat", help="render a saved picture again from its own record and check that every pixel matches")
+    p.add_argument("image", metavar="PICTURE.png", help="a picture ComfyUI saved")
+    p.add_argument("--source", action="append", metavar="FILE",
+                   help="a source or guide picture it was made from, when ComfyUI's copy is gone; repeatable, same file name")
+    p.add_argument("--out", default=_FROM_PROFILE, help="folder for the new render (default: the stack's outputs folder)")
+    p.add_argument("--name", default="", help="filename prefix for the new render (default: repeat)")
+    p.set_defaults(fn=cmd_repeat)
+
     p = sp.add_parser("polish-loop")
     p.add_argument("video"); p.add_argument("--out", help="file or folder")
     p.add_argument("--blend", type=int, default=8)
@@ -3240,6 +3436,19 @@ def main(argv=None):
                         "never a relayed message")
     p.set_defaults(fn=cmd_guard)
 
+    p = sp.add_parser("design", help="lock an approved design, and pass a new picture only when no part of it has drifted")
+    p.add_argument("action", choices=("new", "sheet", "judge", "check"))
+    p.add_argument("dir", metavar="DIR", help="the design's folder (new creates it)")
+    p.add_argument("pictures", nargs="*", metavar="PICTURE")
+    p.add_argument("--master", action="append", metavar="FILE", help="new: an approved picture, repeatable")
+    p.add_argument("--part", action="append", metavar="NAME=...",
+                   help='new: what must not change, in words (hair="short, silver"). judge: same, drift:WHY, '
+                        "hidden:WHY (not in the frame) or unsure:WHY (the user must look), for every part, after looking at the sheet")
+    p.add_argument("--said", default=None, help="new: the user's own words approving the design, typed in chat or the option they chose on a card")
+    p.add_argument("--out", default=None, help="sheet: folder for one side-by-side JPEG per picture")
+    p.add_argument("--json", action="store_true", help="judge, check: machine-readable result")
+    p.set_defaults(fn=cmd_design)
+
     p = sp.add_parser("lora", help="LoRAs: list, register a downloaded file, build a training dataset (new, add, expand), check it (gate, sheet, mark) prepare it (build, prune, config, approve), train it (train, stop, status) and choose its checkpoint (eval, pick)")
     p.add_argument("action", choices=("list", "register", "new", "add", "expand", "gate", "sheet", "mark", "calibrate",
                                       "build", "prune", "config", "approve", "train", "stop", "status", "eval", "pick"))
@@ -3281,7 +3490,8 @@ def main(argv=None):
                         "into candidates with a suggested view; each = one pick as init under one skeleton per job")
     p.add_argument("--pose-sheet", metavar="P", help="expand: an OpenPose skeleton sheet (make-pose-sheet writes one; sheet mode makes the standard one when omitted)")
     p.add_argument("--headings", metavar="DIR", help="expand: a folder of <view>_depthguide.png / _lineart.png (/ _clay.png) pairs")
-    p.add_argument("--prompt", help="expand --headings: the subject words (default: the first pick's prompt, else the class tags)")
+    p.add_argument("--prompt", help="expand: what the subject looks like, for picks with no recorded prompt; with --headings, the subject words "
+                        "(default: the first pick's prompt, else the class tags)")
     p.add_argument("--front", action="store_true", help="expand: queue ahead of other jobs")
     p.add_argument("--prompts", metavar="FILE", help="eval: a JSON list of prompt strings, each with {trigger} (and optionally {class}), used instead of the built-in six")
     p.add_argument("--group", help="gate: comma-separated dataset names compared against (a candidate must be closer to its own set than to these)")
