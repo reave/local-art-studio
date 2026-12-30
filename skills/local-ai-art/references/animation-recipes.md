@@ -7,6 +7,7 @@ Clips, seamless loops, walk-cycle strips and the asset guard that keeps a good s
 - Wan or AnimeGen
 - Prompt rules
 - Finished shots: `--large`, then `upscale-video`
+- A set that can't change: `layer-start` and `layer-shot`
 - Seamless loops
 - Walk cycles: `cut-cycle`
 - The guarded walk-strip sequence
@@ -46,6 +47,25 @@ Switch to AnimeGen when Wan keeps sprouting artifacts and near-stillness is acce
 4. **Watch the result.** Compare it with the clip you started from, and keep that one if the lines look too hard.
 
 A clip made from a NoobAI picture stays non-commercial after both steps; the record is carried along.
+
+## A set that can't change: `layer-start` and `layer-shot`
+
+A video model redraws the whole frame, so stained glass, carving and signs change behind a moving figure. Paint the set once as a still picture, animate the character alone on green, and put her over it. The set is then the same pixels in every frame.
+
+```powershell
+& $comfy txt2img --model zimage_turbo --size 1344x768 --prompt "The empty interior of a ruined cathedral, no people, ..." --out shot
+& $comfy cutout --image knight.png --clean --out shot
+& $comfy layer-start --image shot\knight_clean.png --out shot\start.png          # on flat green, 1344x768
+& $comfy animate --large --image shot\start.png --prompt "Her cape moves gently in the wind. Plain flat green background." --out shot
+& $comfy layer-shot shot\video_00056_.mp4 --set shot\set.png --blur 2 --out shot\shot.mp4
+```
+
+- **What it fixes and what it doesn't.** In one test shot the set's drift fell from 4.28 to 0.01 (0-255). The face held no better than before: the video model still opened her mouth and spoiled one blink. Look at the face in every take, and re-seed a bad one.
+- **Start with the mouth closed.** A mouth that is slightly open in the start picture tends to open further, whatever the prompt says.
+- **Match the light.** Paint the set with light from the same side as on the character, or she looks pasted on. `--wrap` (0.35) lets some of the set's light fall on her edges.
+- **No green on the character,** and nothing see-through: the keyer takes both away.
+- **The camera stays still.** For a moving camera, use `render-shots` (`references/cinematic.md`).
+- For sets, Z-Image painted crisper carved stone than NoobAI in the same test, and a 2x `repaint` softened it.
 
 ## Seamless loops
 
