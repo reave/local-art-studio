@@ -1968,8 +1968,8 @@ def pixel_difference(a, b):
         d = np.abs(np.asarray(x).astype(int) - np.asarray(y).astype(int))
     if not d.any():
         return None
-    share = float(((d.max(axis=2) if d.ndim == 3 else d) > 0).mean())
-    return share, f"{share:.2%} of pixels differ, by up to {d.max()} of 255"
+    changed = (d.max(axis=2) if d.ndim == 3 else d) > 0
+    return float(changed.mean()), f"{changed.sum()} of {changed.size} pixels differ, by up to {d.max()} of 255"
 
 
 SEEDS = ("seed", "noise_seed")
@@ -1986,8 +1986,8 @@ def _seeded(wf):
         found |= more
 
 
-def _warm_up(wf, other_words):
-    """`wf` with another seed (and other words), shown instead of saved: running it loads the models without
+def _warm_up(wf):
+    """`wf` with another seed, shown instead of saved: running it loads the models without
     leaving a result of `wf` itself in ComfyUI's cache."""
     out = {}
     for nid, node in wf.items():
@@ -1995,8 +1995,6 @@ def _warm_up(wf, other_words):
         for key in SEEDS:
             if isinstance(inputs.get(key), int):
                 inputs[key] = inputs[key] + 1 if inputs[key] < 2**63 else 0
-        if other_words and node["class_type"] == "CLIPTextEncode" and isinstance(inputs.get("text"), str):
-            inputs["text"] += ", warm-up"
         out[nid] = {**node, "inputs": inputs}
         if node["class_type"] == "SaveImage":
             out[nid] = {"class_type": "PreviewImage", "inputs": {"images": inputs.get("images")}}
@@ -2016,17 +2014,17 @@ def cmd_repeat(a):
     require_up()
     _restage(wf, a.source or [])
     seeded = _seeded(wf)
-    tries = [("models just loaded", None, set(wf))]
+    tries = [("models just loaded", False, set(wf))]
     if seeded:  # without a seed (an upscale, a cut-out) there is no other render to warm up with
-        tries += [("models already in use", False, seeded), ("models already in use, after another prompt", True, seeded)]
+        tries.append(("models already in use", True, seeded))
     best = None
     with tempfile.TemporaryDirectory(prefix="lart-repeat-") as work:
-        for n, (case, words, fresh) in enumerate(tries):
+        for n, (case, warm, fresh) in enumerate(tries):
             print(f"rendering again: {case} ...", flush=True)
             with contextlib.redirect_stdout(io.StringIO()):  # submit's `output` lines name temporary copies
                 cmd_free(a)  # also empties ComfyUI's cache: an unchanged graph would hand back the old file
-                if words is not None:
-                    submit(_warm_up(wf, words), work, "")
+                if warm:
+                    submit(_warm_up(wf), work, "")
                 paths = [p for p in submit(wf, os.path.join(work, str(n)), a.name or "repeat", fresh=fresh)
                          if p.lower().endswith(".png")]
             if not paths:

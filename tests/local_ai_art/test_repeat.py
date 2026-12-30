@@ -73,7 +73,7 @@ def test_an_equal_render_is_identical_and_the_cache_is_emptied_first(server, tmp
     assert server["sent"] == graph() and server["calls"].index("/free") < server["calls"].index("/prompt")
 
 
-@pytest.mark.parametrize("change, say", [({"value": 91}, "1.56% of pixels differ, by up to 1 of 255"),
+@pytest.mark.parametrize("change, say", [({"value": 91}, "1 of 64 pixels differ, by up to 1 of 255"),
                                          ({"size": (16, 8)}, "8x8 RGB against 16x8 RGB")])
 def test_one_changed_value_is_not_identical(server, tmp_path, change, say):
     server.update(change)
@@ -124,8 +124,7 @@ def test_a_cleaned_source_is_asked_for_and_taken_from_source(server, tmp_path):
     assert name != SOURCE and name.endswith("_hall.png") and (server["home"] / "input" / name).is_file()
 
 
-@pytest.mark.parametrize("matching_job, case, jobs", [(1, "models just loaded", 1), (3, "models already in use", 3),
-                                                      (5, "after another prompt", 5)])
+@pytest.mark.parametrize("matching_job, case, jobs", [(1, "models just loaded", 1), (3, "models already in use", 3)])
 def test_a_picture_made_with_warm_models_is_matched_too(server, tmp_path, capsys, matching_job, case, jobs):
     """Seen on a real GPU: the same graph renders differently just after the models load, so a cold render alone called
     a good picture different."""
@@ -137,7 +136,7 @@ def test_a_picture_made_with_warm_models_is_matched_too(server, tmp_path, capsys
     if jobs > 1:
         warm = server["sent_all"][-2]
         assert warm["6"]["inputs"]["seed"] == 8 and warm["8"]["class_type"] == "PreviewImage"
-        assert (warm["2"]["inputs"]["text"] != "a knight") == (jobs == 5) and server["sent_all"][-1] == graph()
+        assert warm["2"] == graph()["2"] and server["sent_all"][-1] == graph()
 
 
 def test_warm_models_may_reuse_the_loader_but_not_the_sampler_or_what_follows():
