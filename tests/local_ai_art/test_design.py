@@ -73,6 +73,20 @@ def test_the_sheet_enlarges_every_shape_and_wraps_long_words(tmp_path, size):
     assert edge.getextrema()[0] > 200
 
 
+def test_every_master_stands_beside_the_new_picture(tmp_path):
+    """A back view has to be compared with the approved back, not with the front."""
+    d = str(tmp_path / "k")
+    masters = [str(tmp_path / f"{c}.png") for c in ("red", "blue")]
+    for path, c in zip(masters, ("red", "blue")):
+        Image.new("RGB", (600, 900), c).save(path)
+    Image.new("RGB", (600, 900), "green").save(tmp_path / "n.png")
+    design.new(d, masters, {"cape": "navy"}, "yes")
+    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg"))).convert("RGB")
+    y, third = 200, page.width // 3
+    seen = [page.getpixel((third * n + third // 2, y)) for n in range(3)]
+    assert [max(range(3), key=px.__getitem__) for px in seen] == [0, 2, 1]  # red, blue, green
+
+
 def test_an_answer_belongs_to_the_exact_picture(knight, new):
     design.judge(knight, new, SAME)
     picture(new, (200, 180, 61))
