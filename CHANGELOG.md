@@ -6,6 +6,10 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 **local-ai-art, new:** `render-shots` films 3D models as anime-lit shots with camera moves, using Blender 5.0 or newer. A shot file names the models (VRM, GLB or OBJ), the framing, the move and the look; you get stills to check first, then one MP4 per shot and a `scenes.json` for motion-video. A commercial film refuses a VRM whose own licence rules that out (exit 5). See `references/cinematic.md`. It has been run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
 
+**local-ai-art, new:** `film` works from one prompt to a finished 3D film in rounds: stills, measured checks, Claude's verdict, only the failed shots again, then the videos and one joined MP4. Consistency is a gate that nothing else can make up for: all shots share one set of model files, each model is held against a reference row in every shot, and a round that drifts can't replace a better one. It stops at a limit on rounds, rendering time and disk, and then calls the result a draft and lists what is missing. `build-model` turns a modelling script into GLB files with an animation for each shot. See `references/film-loop.md`. 3D only; run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
+
+**local-ai-art, fixed:** in `render-shots`, a part that the chosen animation doesn't move kept its pose from another animation in the same file. It now stands as the file has it. When Blender crashes partway through a shot, `render-shots` goes on with the missing frames instead of losing the shot. New framing `fit` for long or flat subjects.
+
 **tabletop-maps, docs:** the Foundry export has now been imported into a real Foundry 14.371 (roof, clip, doors, sight and light all worked), and the guide covers what to do after importing.
 
 ## 0.8.0 (2026-12-29)

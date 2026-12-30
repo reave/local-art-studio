@@ -37,6 +37,9 @@ Commands
                                  Blender on the CPU (exit 2 without Blender). Lists parts that seem to float.
   render-shots SHOTS.json --out DIR   Anime-lit shots with camera moves from 3D models, one MP4 per shot, with Blender
                                  (exit 2 without it). Look at --still first. Uses the GPU, not ComfyUI.
+  build-model SCRIPT.py --out DIR   Run a modelling script in Blender; each collection it makes becomes a GLB.
+  film      new | round | judge | status | say | finish   The loop from one prompt to a finished 3D film: rounds,
+                                 limits, verdicts, and consistency as a gate (references/film-loop.md).
   check-guided --image P --mask M   IoU / fill / spill of a painted image against its guide silhouette.
   guard     check|approve|baseline PATH...   Asset guard: check files against artguard.json, record approvals.
   license   list | accept ID     Model licences: which need the user's OK, and record that OK.
@@ -2740,6 +2743,66 @@ def cmd_render_shots(a):
         print("output", f)
 
 
+def cmd_build_model(a):
+    """Run a modelling script in Blender; see lart_art.modelling."""
+    from lart_art import blender, modelling
+    try:
+        files = modelling.build(a.script, a.out, CONFIG, minutes=a.max_minutes)
+    except blender.BlenderMissing as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    except (modelling.BuildError, OSError) as e:
+        sys.exit(f"build-model: {e}")
+    for f in files:
+        print("output", f)
+
+
+def cmd_film(a):
+    """The film loop; see lart_art.film."""
+    from lart_art import blender, film, shots
+    say = lambda s: print(s, flush=True)  # noqa: E731
+    try:
+        if a.action == "new":
+            limits = {k: v for k, v in (("rounds", a.rounds), ("minutes", a.minutes), ("disk_gb", a.disk_gb)) if v is not None}
+            if any(v <= 0 for v in limits.values()) or not 1 <= a.samples <= 1024:
+                sys.exit("film: the limits must be above 0, and --samples goes from 1 to 1024")
+            film.new(a.dir, a.prompt, a.must, limits, a.commercial, a.samples)
+        elif a.action == "round":
+            from lart_art.lora import train
+            games = train.games_running(CONFIG)
+            if games:
+                sys.exit(f"film: a game is running ({', '.join(games)}), and rendering would take the GPU from it. Go on "
+                         "when it is closed (the profile's `games` list names these programs)")
+            for f in film.round_(a.dir, CONFIG, video=a.video, note=a.note, say=say):
+                print("output", f)
+        elif a.action == "judge":
+            film.judge(a.dir, a.verdict, say=say)
+        elif a.action == "say":
+            film.person(a.dir, a.shot, a.verdict, a.said)
+        elif a.action == "finish":
+            files, left = film.finish(a.dir, CONFIG, say=say)
+            for f in files:
+                print("output", f)
+            if left:
+                print("NOT FINISHED. This is a draft; tell the user what it does not meet:", file=sys.stderr)
+                for name, why in left.items():
+                    for w in why:
+                        print(f"  {name}: {w}", file=sys.stderr)
+                sys.exit(1)
+            say("every shot and every must-have passed")
+            return
+        for line in film.status(a.dir):
+            say(line)
+    except blender.BlenderMissing as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    except shots.LicenceError as e:
+        print(f"film: {e}", file=sys.stderr)
+        sys.exit(5)
+    except (film.FilmError, shots.ShotError, OSError) as e:
+        sys.exit(f"film: {e}")
+
+
 def cmd_check_guided(a):
     """Score a painted image against its guide silhouette; exit 1 when it does not pass."""
     import numpy as np
@@ -3071,6 +3134,41 @@ def main(argv=None):
     p.add_argument("--save-blend", action="store_true", help="also save each shot as a .blend to open in Blender")
     p.add_argument("--commercial", action="store_true", help="refuse a VRM whose licence rules out commercial use")
     p.set_defaults(fn=cmd_render_shots)
+
+    p = sp.add_parser("build-model", help="run a modelling script in Blender and save its models as GLB files")
+    p.add_argument("script", help="a Python script for Blender (references/film-loop.md)")
+    p.add_argument("--out", required=True, help="folder for the GLB files")
+    p.add_argument("--max-minutes", type=float, default=10, help="stop the script after this long (default 10)")
+    p.set_defaults(fn=cmd_build_model)
+
+    p = sp.add_parser("film", help="the loop from one prompt to a finished 3D film (references/film-loop.md)")
+    act = p.add_subparsers(dest="action", required=True)
+    q = act.add_parser("new", help="start a film: the prompt, what it must show, and the limits")
+    q.add_argument("dir")
+    q.add_argument("--prompt", required=True, help="the user's own words")
+    q.add_argument("--must", action="append", required=True, help="something it must show, answerable by yes or no. Repeatable")
+    q.add_argument("--rounds", type=int, help="most rounds (default 10)")
+    q.add_argument("--minutes", type=float, help="most minutes of rendering (default 90)")
+    q.add_argument("--disk-gb", type=float, help="most disk space of the film's folder (default 5)")
+    q.add_argument("--samples", type=int, default=32, help="samples a pixel for the whole film (default 32)")
+    q.add_argument("--commercial", action="store_true", help="the film will be sold or used for business")
+    q = act.add_parser("round", help="render what changed, measure it, and write the sheet and the questions")
+    q.add_argument("dir")
+    q.add_argument("--video", action="store_true", help="whole videos of the shots whose stills passed")
+    q.add_argument("--note", default="", help="what changed since the last round")
+    q = act.add_parser("judge", help="check and record the answers for the last round")
+    q.add_argument("dir")
+    q.add_argument("--verdict", help="the filled-in file (default: the round's own verdict.json)")
+    q = act.add_parser("status", help="where the film stands and what comes next")
+    q.add_argument("dir")
+    q = act.add_parser("say", help="record what the user said about a shot; \"bad\" fails it until it changes")
+    q.add_argument("dir")
+    q.add_argument("--shot", required=True, help="a shot's name, or all")
+    q.add_argument("--verdict", required=True, choices=("good", "bad"))
+    q.add_argument("--said", required=True, help="the user's own words")
+    q = act.add_parser("finish", help="join the shots; a film that misses the bar becomes a draft, with exit code 1")
+    q.add_argument("dir")
+    p.set_defaults(fn=cmd_film)
 
     p = sp.add_parser("check-guided", help="score a painted image against its guide silhouette (exit 1 on fail)")
     p.add_argument("--image", required=True, help="the painted image")

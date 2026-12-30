@@ -11,6 +11,7 @@ a bright rim, an ink outline (a slightly larger black shell behind the model), d
 import json
 import math
 import os
+import struct
 import sys
 import time
 
@@ -38,6 +39,46 @@ def import_model(path):
     else:
         raise RuntimeError(f"cannot read {ext} files")
     return [o for o in bpy.data.objects if o not in before]
+
+
+def rest_state(path, folder):
+    """{object name: how it stands in the file itself}, for an animated GLB. Blender's importer leaves each part where one of
+    the animations puts it, so a part that the shot's own clip doesn't move would show a pose from another clip.
+    This imports the file once without its animations, notes everything, and removes it again."""
+    if not path.lower().endswith((".glb", ".vrm")):
+        return {}
+    with open(path, "rb") as f:
+        data = f.read()
+    end = 20 + struct.unpack("<I", data[12:16])[0]
+    g = json.loads(data[20:end])
+    if not g.pop("animations", None):
+        return {}
+    text = json.dumps(g).encode()
+    text += b" " * (-len(text) % 4)
+    plain = os.path.join(folder, "rest.glb")
+    with open(plain, "wb") as f:
+        f.write(struct.pack("<4sIIII", b"glTF", 2, 20 + len(text) + len(data) - end, len(text), 0x4E4F534A) + text + data[end:])
+    kinds = ("objects", "meshes", "armatures", "materials", "images", "collections")
+    before = {k: set(getattr(bpy.data, k)) for k in kinds}
+    found = {}
+    for o in import_model(plain):
+        keys = getattr(o.data, "shape_keys", None)
+        found[o.name] = (o.matrix_basis.copy(), {b.name: b.matrix_basis.copy() for b in o.pose.bones} if o.pose else {},
+                         {k.name: k.value for k in keys.key_blocks} if keys else {})
+    bpy.data.batch_remove([x for k in kinds for x in set(getattr(bpy.data, k)) - before[k]])     # frees the names
+    os.remove(plain)
+    return found
+
+
+def to_rest(objects, rest):
+    for o in objects:
+        if o.name in rest:
+            basis, bones, keys = rest[o.name]
+            o.matrix_basis = basis
+            for name, m in bones.items():
+                o.pose.bones[name].matrix_basis = m
+            for name, v in keys.items():
+                o.data.shape_keys.key_blocks[name].value = v
 
 
 def world_points(objects):
@@ -114,8 +155,9 @@ def arms_down(bones):
         bpy.context.view_layer.update()
 
 
-def place(model, frames):
+def place(model, frames, folder):
     """Import one model, put it where the shot file says, and return {"objects", "subject", "clips"}."""
+    rest = rest_state(model["path"], folder)
     objects = import_model(model["path"])
     for o in objects:
         if o.type == "LIGHT":
@@ -125,6 +167,7 @@ def place(model, frames):
         raise RuntimeError(f"{model['name']} has no animation called '{model['clip']}' "
                            f"(it has: {', '.join(clips[:20]) or 'none'})")
     play(objects, model["clip"], model["clip_start"] * bpy.context.scene.render.fps, frames)
+    to_rest(objects, rest)
     bpy.context.scene.frame_set(1)
     bpy.context.view_layer.update()
     bones = human_bones(objects, model["bones"])
@@ -156,7 +199,8 @@ def place(model, frames):
         face = [at.x, at.y, at.z + 0.045 * height]
         middle = [at.x, at.y]
     return {"objects": objects, "clips": clips,
-            "subject": {"base": [*middle, float(lo[2])], "height": height, "face": face, "facing": model["turn"] - model["front"]}}
+            "subject": {"base": [*middle, float(lo[2])], "height": height, "face": face, "middle": ((lo + hi) / 2).tolist(),
+                        "size": float(np.linalg.norm(hi - lo)) or 1.0, "facing": model["turn"] - model["front"]}}
 
 
 # ---------------------------------------------------------------- materials
@@ -504,6 +548,21 @@ def aim(cam, where, at, dutch):
                         @ Matrix.Rotation(math.radians(dutch), 4, "Z"))
 
 
+def in_view(cam, points, size):
+    """How much of a model is inside the picture: the share of its vertices, and the width and height of the picture that
+    they span. It does not know when something else stands in front."""
+    m = np.array(cam.matrix_world.inverted())
+    p = points @ m[:3, :3].T + m[:3, 3]
+    p = p[p[:, 2] < -cam.data.clip_start]
+    zoom = 2 * cam.data.lens / shot_math.SENSOR
+    x, y = p[:, 0] / -p[:, 2] * zoom * size[1] / size[0], p[:, 1] / -p[:, 2] * zoom
+    inside = (np.abs(x) <= 1) & (np.abs(y) <= 1)
+    if not inside.any() or np.ptp(x[inside]) + np.ptp(y[inside]) < 2e-3:     # a model hidden by its scale is a point
+        return {"share": 0.0, "width": 0.0, "height": 0.0}
+    return {"share": round(float(inside.sum() / len(points)), 4), "width": round(float(np.ptp(x[inside])) / 2, 4),
+            "height": round(float(np.ptp(y[inside])) / 2, 4)}
+
+
 # ---------------------------------------------------------------- the shot
 def main():
     if bpy.app.version < (5, 0, 0):
@@ -524,7 +583,7 @@ def main():
 
     placed, kinds, clips = {}, [(own, False, {})], {}
     for m in job["models"]:
-        got = place(m, job["frames"])
+        got = place(m, job["frames"], job["out"])
         placed[m["name"]], clips[m["name"]] = got["subject"], got["clips"]
         kinds.append((got["objects"], not m["set"], m["materials"]))
     subject = placed.get(cam_job["subject"]) or placed[job["models"][0]["name"]] if placed else None
@@ -535,7 +594,8 @@ def main():
         lo, hi = pts.min(0).tolist(), pts.max(0).tolist()
         mid = [(a + b) / 2 for a, b in zip(lo, hi)]
         tall = hi[2] - lo[2] or 1.0
-        subject = {"base": [mid[0], mid[1], lo[2]], "height": tall, "face": mid, "facing": 0.0}
+        subject = {"base": [mid[0], mid[1], lo[2]], "height": tall, "face": mid, "facing": 0.0, "middle": mid,
+                   "size": math.dist(lo, hi) or 1.0}
 
     setup_render(scene, job)
     path = [shot_math.camera(cam_job, subject, i / max(job["frames"] - 1, 1)) for i in range(job["frames"])]
@@ -597,8 +657,13 @@ def main():
         data.animation_data_clear()
 
     began, spent = time.time(), 0.0
+    seen = {m["name"]: [] for m in job["models"]}
     for count, i in enumerate(job["render"]):
         pose(i)
+        if job.get("measure"):
+            bpy.context.view_layer.update()
+            for m, (objects, _, _) in zip(job["models"], kinds[1:]):
+                seen[m["name"]].append(in_view(cam, world_points(objects), job["size"]))
         scene.render.filepath = os.path.join(job["out"], f"f_{i + 1:05d}.png")
         t = time.time()
         bpy.ops.render.render(write_still=True)
@@ -611,7 +676,7 @@ def main():
                                    f"({job['seconds_left'] / 60:.0f} left). Raise --max-minutes, or lower --size or --samples")
             print(f"shot {job['name']}: about {need / 60:.1f} minutes", flush=True)
     with open(os.path.join(job["out"], "shot.json"), "w", encoding="utf-8") as f:
-        json.dump({"blender": bpy.app.version_string, "clips": clips, "subjects": placed,
+        json.dump({"blender": bpy.app.version_string, "clips": clips, "subjects": placed, "in_view": seen,
                    "seconds_per_frame": round(spent / max(len(job["render"]) - WARM_UP, 1), 3)}, f)
 
 

@@ -233,7 +233,7 @@ def _glb_json(path):
     with open(path, "rb") as f:
         head = f.read(20)
         if len(head) < 20 or head[:4] != b"glTF" or head[16:20] != b"JSON":
-            raise ShotError(f"{path.name} is not a VRM file")
+            raise ShotError(f"{path.name} is not a VRM file, nor a GLB")
         try:
             return json.loads(f.read(struct.unpack("<I", head[12:16])[0]))
         except ValueError:
@@ -314,8 +314,8 @@ def job_for(film, shot, work, still, seconds_left, samples, save_blend):
                        "turn": m["turn"] + v.get("front", 0), "pose": m["pose"] if v else "file", "vrm": None, "staged": None})
     return {"name": shot["name"], "out": str(work), "size": film["size"], "fps": film["fps"], "frames": shot["frames"],
             "render": sorted({0, last // 2, last}) if still else list(range(shot["frames"])), "models": models,
-            "blend": str(film["blend"]) if film["blend"] else None, "camera": shot["camera"], "look": shot["look"],
-            "air": shot["air"], "samples": samples, "seconds_left": seconds_left,
+            "blend": str(film["blend"]) if film["blend"] else None, "camera": {**shot["camera"], "aspect": film["size"][0] / film["size"][1]}, "look": shot["look"],
+            "air": shot["air"], "measure": still, "samples": samples, "seconds_left": seconds_left,
             "save_blend": str(save_blend) if save_blend else None}
 
 
@@ -362,8 +362,41 @@ def _place(src, dst):
     return dst
 
 
-def render(film, out, cfg, still=False, only=(), minutes=DEFAULT_MINUTES, samples=32, save_blend=False, say=print):
+def _run_through(exe, job, data, until, say):
+    """Run Blender for one shot. When it crashes partway (a graphics driver can do that), go on with the frames that are
+    missing, as long as each run adds some. Returns the last run."""
+    frames = {i: Path(data["out"]) / f"f_{i + 1:05d}.png" for i in data["render"]}
+    todo, last_try = list(frames), False
+    while True:
+        left = max(until - time.monotonic(), 0)
+        job.write_text(json.dumps({**data, "render": todo, "seconds_left": left}, default=str), encoding="utf-8")
+        proc = blender.run(exe, SCRIPT, [job], timeout_s=left + 300)
+        if proc.returncode == 0 or last_try or time.monotonic() >= until or "render_shots failed:" in (proc.stdout or "") + (proc.stderr or ""):
+            return proc
+        done = [i for i in todo if frames[i].is_file()]
+        if done and not _whole(frames[done[-1]]):         # it stopped while writing this one
+            frames[done.pop()].unlink()
+        if not done or data.get("measure"):               # stills are three frames, measured in one go
+            return proc
+        todo = [i for i in todo if i not in done]
+        if not todo:
+            todo, last_try = [done[-1]], True             # every frame is there, only the report is missing
+        say(f"shot {data['name']}: Blender stopped partway (code {proc.returncode}); going on with {len(todo)} frames")
+
+
+def _whole(png):
+    from PIL import Image
+    try:
+        with Image.open(png) as im:
+            im.load()
+        return True
+    except (OSError, SyntaxError):
+        return False
+
+
+def render(film, out, cfg, still=False, only=(), minutes=DEFAULT_MINUTES, samples=32, save_blend=False, say=print, facts=None):
     """Render the shots into the folder `out`. Returns the files made. A finished shot stays when a later one fails.
+    `facts`, a dict, is filled with what Blender reported for each shot; for stills that includes what is in the picture.
     Raises ShotError, LicenceError or blender.BlenderMissing."""
     names = [s["name"] for s in film["shots"]]
     wrong = [n for n in only if n not in names]
@@ -404,16 +437,17 @@ def render(film, out, cfg, still=False, only=(), minutes=DEFAULT_MINUTES, sample
             kept = folder / "scene.blend" if save_blend else None
             job = folder / "job.json"
             data = job_for(film, shot, folder, still, left, samples, kept)
-            job.write_text(json.dumps(data, default=str), encoding="utf-8")
-            proc = blender.run(exe, SCRIPT, [job], timeout_s=left + 300)
             pngs = [folder / f"f_{i + 1:05d}.png" for i in data["render"]]
+            proc = _run_through(exe, job, data, until, say)
             if proc.returncode != 0 or not (folder / "shot.json").is_file() or not all(p.is_file() for p in pngs):
                 said = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip().splitlines()
-                why = [s for s in said if s.startswith("render_shots failed:")] or said[-3:]
-                raise ShotError(f"shot {shot['name']}: " + (" | ".join(why) or "Blender gave no reason"))
-            facts = json.loads((folder / "shot.json").read_text(encoding="utf-8"))
-            say(f"shot {shot['name']}: {len(pngs)} frames, {facts['seconds_per_frame']:.2f} s a frame")
-            for name, clips in facts["clips"].items():
+                why = [s for s in said if s.startswith("render_shots failed:")] or [f"Blender stopped without a reason (code {proc.returncode})", *said[-3:]]
+                raise ShotError(f"shot {shot['name']}: " + " | ".join(why))
+            told = json.loads((folder / "shot.json").read_text(encoding="utf-8"))
+            if facts is not None:
+                facts[shot["name"]] = told
+            say(f"shot {shot['name']}: {len(pngs)} frames, {told['seconds_per_frame']:.2f} s a frame")
+            for name, clips in told["clips"].items():
                 if clips:
                     say(f"  {name} has these animations: {', '.join(clips[:20])}")
             if still:
