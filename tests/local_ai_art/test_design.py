@@ -117,6 +117,18 @@ def test_a_painted_background_is_reported_and_a_box_enlarges_the_figure(tmp_path
             comfy.main(["design", "sheet", d, n, "--out", str(tmp_path / "c"), "--box", bad])
 
 
+def test_a_box_around_a_face_is_shown_whole(tmp_path):
+    """The close-up kept the middle 60% of a square box, which cut off her nose."""
+    d, n = str(tmp_path / "k"), str(tmp_path / "n.png")
+    design.new(d, [picture(tmp_path / "m.png", size=(400, 400))], {"face": "calm"}, "yes")
+    im = Image.new("RGB", (800, 800), "white")
+    im.paste("red", (300, 300, 500, 500))
+    im.save(n)
+    paths, _ = design.sheet(d, n, str(tmp_path / "s.jpg"), boxes={"new": (300, 300, 200, 200)})
+    for path in paths[1:]:
+        assert _red_width(Image.open(path).convert("RGB")) >= 990
+
+
 def test_every_master_stands_beside_the_new_picture(tmp_path):
     """A back view has to be compared with the approved back, not with the front."""
     d = str(tmp_path / "k")

@@ -188,8 +188,12 @@ def sheet(folder, picture, out, side=1000, boxes=None):
             if found is None:
                 missed.append(name)
             x0, y0, x1, y1 = found or (0, 0, im.width, im.height)
-        part = max(1, round(max(x1 - x0, y1 - y0) * 0.6))  # of the long side, so every shape gets bigger
-        cw, ch = min(x1 - x0, part), min(y1 - y0, part)
+        cw, ch = x1 - x0, y1 - y0
+        part = max(1, round(max(cw, ch) * 0.6))  # of the long side, so every shape gets bigger
+        if name not in boxes:
+            cw, ch = min(cw, part), min(ch, part)
+        elif ch > 1.25 * cw:  # a box is never cut at the sides, and only a tall one is split in two
+            ch = part
         cx = x0 + (x1 - x0 - cw) // 2
         crops = [im, im.crop((cx, y0, cx + cw, y0 + ch)), im.crop((cx, y1 - ch, cx + cw, y1))]
         return [ImageOps.contain(c, (side, side), Image.LANCZOS) for c in crops]
