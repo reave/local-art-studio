@@ -25,7 +25,7 @@
 
 It is a gate, not a score. No other answer makes up for a model that drifts.
 
-- **One set of models.** Every round copies the models into `store/` under their content hash and renders from those copies. Changing a model reopens every shot, so two versions can't meet in one film.
+- **One set of models.** Every round copies the models into `store/` under their content hash and renders from those copies. Changing a model reopens every shot, so two versions can't meet in one film. Changing one animation reopens only the shots that play it.
 - **A reference row** heads each sheet: the model alone, at rest, in plain light. Hold every shot against it, part by part.
 - **Asked per model, per shot.** One `no` or `unsure` fails the shot.
 - **A less consistent round never becomes the best one**, even when you say it looks better.
@@ -62,6 +62,7 @@ A Python script for Blender. Each collection it makes becomes one GLB. Besides `
 - A model faces **-Y**, Z is up, and one unit is a metre.
 - Make one clip per shot, and pick it with the shot's `clips`. A model without a clip in a shot stands at rest.
 - **A clip starts again when it is shorter than the shot.** Give it a key at the shot's last second. The command points out each one that repeats.
+- **Rotations go by their numbers.** From -179 to 180 degrees is a whole turn, not one degree. `build-model` names each whole turn between two keys. Stills don't show it.
 - Hide something with `scale` 0, for example a beam before it is fired, or a ship after it blew up.
 - Bare boxes look like a draft. Add panel lines, recesses, bevels and small parts, and give each side its own shapes and colours.
 - Never model a ship, character or logo from an existing film or game.

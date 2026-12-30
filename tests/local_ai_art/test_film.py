@@ -14,11 +14,15 @@ from lart_art import blender, film, modelling, shots
 
 
 def _glb(path, tag="", clips=()):
-    g = {"asset": {"version": "2.0", "generator": tag}, "accessors": [{"max": [s]} for _, s in clips],
-         "animations": [{"name": n, "samplers": [{"input": i}]} for i, (n, _) in enumerate(clips)]}
+    data = b"".join(struct.pack("<2f", 0, s) for _, s in clips)
+    g = {"asset": {"version": "2.0", "generator": tag}, "buffers": [{"byteLength": len(data)}],
+         "bufferViews": [{"buffer": 0, "byteOffset": 8 * i, "byteLength": 8} for i in range(len(clips))],
+         "accessors": [{"bufferView": i, "componentType": 5126, "type": "SCALAR", "count": 2, "max": [s]} for i, (_, s) in enumerate(clips)],
+         "animations": [{"name": n, "channels": [], "samplers": [{"input": i, "output": i}]} for i, (n, _) in enumerate(clips)]}
     j = json.dumps(g).encode()
     j += b" " * (-len(j) % 4)
-    path.write_bytes(struct.pack("<4sIIII", b"glTF", 2, 20 + len(j), len(j), 0x4E4F534A) + j)
+    path.write_bytes(struct.pack("<4sIIII", b"glTF", 2, 28 + len(j) + len(data), len(j), 0x4E4F534A) + j
+                     + struct.pack("<II", len(data), 0x004E4942) + data)
 
 
 class FakeBlender:
@@ -120,6 +124,16 @@ def test_a_changed_model_reopens_every_shot(project, fake):
     before = len(fake.jobs)
     go(project)
     assert [j["name"] for j in fake.jobs[before:]] == ["ref", "a", "b"]
+
+
+def test_a_changed_animation_reopens_only_the_shots_that_play_it(project, fake):
+    write_shots(project, clips={"hero": "fly"})
+    go(project)
+    verdict(project)
+    _glb(project / "models" / "hero.glb", "hero", [("land", 9.0), ("fly", 1.5)])
+    before = len(fake.jobs)
+    go(project)
+    assert [j["name"] for j in fake.jobs[before:]] == ["a"]
 
 
 def test_rounds_render_from_their_own_copy_of_the_models(project, fake):
@@ -323,6 +337,7 @@ ship = cube("ship", "ship", 2, (0, 0, 0))
 gun = cube("gun", "ship", 1, (0, 0, 3), ship)
 clip("gone", ship, [(0, {"scale": 0}), (1, {"scale": 0})])
 clip("fly", ship, [(0, {"location": (0, 0, 0)}), (1, {"location": (0, -8, 0)})])
+clip("spin", gun, [(0, {"rotation": (0, 0, -179)}), (1, {"rotation": (0, 0, 180)})])
 clip("aim", gun, [(0, {"location": (0, 0, 3)}), (1, {"rotation": (0, 0, 90), "location": (4, 0, 3)})])
 """
 
@@ -332,7 +347,8 @@ def test_a_part_never_keeps_the_pose_of_another_clip(real_blender, tmp_path):
     (tmp_path / "build.py").write_text(BUILD)
     said = []
     assert modelling.build(tmp_path / "build.py", tmp_path, {}, say=said.append) == [tmp_path / "ship.glb"]
-    assert "clips: aim, fly, gone" in said[0] and "2 x 2 x 4.5 m" in said[0]
+    assert "clips: aim, fly, gone, spin" in said[0] and "2 x 2 x 4.5 m" in said[0]
+    assert said[1].startswith("LOOK gun makes a whole turn before second 1 of spin")
     cam = {"from": [0, -30, 1.5], "look_from": [0, 0, 1.5], "fstop": 0}
     (tmp_path / "s.json").write_text(json.dumps({
         "size": "128x128", "fps": 4, "models": [{"file": "ship.glb", "clip": c, "name": c} if c else {"file": "ship.glb", "name": "rest"}
@@ -345,6 +361,26 @@ def test_a_part_never_keeps_the_pose_of_another_clip(real_blender, tmp_path):
     assert seen["aim"][2]["width"] > 1.5 * seen["rest"][0]["width"], "the gun has moved aside"
     assert seen["fly"][2]["height"] > 1.1 * seen["rest"][0]["height"], "the ship came closer with its gun"
     assert max(v["share"] for v in seen["gone"]) == 0
+
+
+def test_the_same_script_makes_the_same_model_and_a_small_change_another(real_blender, tmp_path):
+    script = """
+bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=5)
+o = bpy.context.object
+for p in o.data.polygons: p.use_smooth = True
+o.users_collection[0].objects.unlink(o)
+model("ball").objects.link(o)
+o.data.materials.append(material("red", (0.8, 0.1, RED)))
+clip("roll", o, [(0, {"rotation": (0, 0, 0)}), (1, {"rotation": (0, 0, ROLL)})])
+"""
+    seen = {}
+    for name, red, roll in (("a", 0.1, 90), ("b", 0.1, 90), ("c", 0.2, 90), ("d", 0.1, 80)):
+        (tmp_path / f"{name}.py").write_text(script.replace("RED", str(red)).replace("ROLL", str(roll)))
+        seen[name] = film._content(modelling.build(tmp_path / f"{name}.py", tmp_path / name, {}, say=lambda s: None)[0])
+        assert seen[name][0] != film._sha(tmp_path / name / "ball.glb"), "read in full, not the whole-file fallback"
+    assert seen["a"] == seen["b"]
+    assert seen["c"][0] != seen["a"][0] and seen["c"][1] == seen["a"][1]
+    assert seen["d"][0] == seen["a"][0] and seen["d"][1] != seen["a"][1]
 
 
 def test_a_broken_modelling_script_names_its_line_and_replaces_nothing(real_blender, tmp_path):

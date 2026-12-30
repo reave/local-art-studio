@@ -9,7 +9,9 @@ Consistency is a gate: it is asked per model, no other answer can make up for it
 import hashlib
 import json
 import os
+import re
 import shutil
+import struct
 import time
 from pathlib import Path
 
@@ -123,6 +125,74 @@ def repeats(data):
             if (clip := s["clips"].get(m["name"], m["clip"])) and (long := long_by[clip]) < s["seconds"] - 0.1]
 
 
+COUNT = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+NUMBER = {5120: "<i1", 5121: "<u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+
+
+def _content(path):
+    """(the hash of a model at rest, {animation name: its hash}). A changed animation then reopens only the shots that play
+    it, and a model built again from the same script is the same model: Blender writes smooth surfaces in another order
+    each time. Everything in the file except the animations counts as the model."""
+    import numpy as np
+    raw = Path(path).read_bytes()
+    g = shots._glb_json(path)
+    start = 20 + struct.unpack("<I", raw[12:16])[0] + 8
+    views, accessors, clips = g.pop("bufferViews", []), g.pop("accessors", []), g.pop("animations", [])
+    g.pop("buffers", None)
+
+    def view(i):
+        at = start + views[i].get("byteOffset", 0)
+        return raw[at:at + views[i]["byteLength"]]
+
+    def numbers(i):
+        a = accessors[i]
+        if "sparse" in a or "byteStride" in views[a["bufferView"]]:
+            raise KeyError("not worth following: the whole file counts instead")
+        n = COUNT[a["type"]]
+        return np.frombuffer(view(a["bufferView"]), NUMBER[a["componentType"]], a["count"] * n, a.get("byteOffset", 0)).reshape(-1, n)
+
+    def digest(x):
+        return hashlib.sha256(x if isinstance(x, bytes) else json.dumps(x, sort_keys=True).encode()).hexdigest()
+
+    def surface(p):
+        """One hash for a primitive's triangles, whatever their order."""
+        parts = {**p.pop("attributes"), **{f"{k} {i}": v for i, t in enumerate(p.pop("targets", [])) for k, v in t.items()}}
+        order = numbers(p.pop("indices"))[:, 0] if "indices" in p else slice(None)
+        corners = []
+        for name in sorted(parts):
+            x = numbers(parts[name])[order]
+            if name == "NORMAL":
+                x = np.round(x, 2) + 0.0                  # its last digits differ each time; + 0.0 turns -0 into 0
+            corners.append(np.ascontiguousarray(x).view(np.uint8).reshape(len(x), -1))
+        rows = np.ascontiguousarray(np.hstack(corners))
+        if p.get("mode", 4) == 4:
+            rows = sorted(map(bytes, rows.reshape(len(rows) // 3, -1)))
+        kinds = [[name, accessors[parts[name]]["componentType"], accessors[parts[name]].get("normalized", False)] for name in sorted(parts)]
+        return [kinds, digest(b"".join(map(bytes, rows)))]
+
+    try:
+        for mesh in g.get("meshes", []):
+            for p in mesh["primitives"]:
+                p["surface"] = surface(p)
+        for s in g.get("skins", []):
+            if "inverseBindMatrices" in s:
+                s["inverseBindMatrices"] = digest(numbers(s["inverseBindMatrices"]).tobytes())
+        for i in g.get("images", []):
+            if "bufferView" in i:
+                i["picture"] = digest(view(i.pop("bufferView")))
+        if re.search('"(bufferView|attributes|sparse)":', json.dumps(g)):
+            raise KeyError("an extension points into the data")
+        moves = {}
+        for c in clips:
+            keys = [[s.get("interpolation"), digest(numbers(s["input"]).tobytes()), digest(numbers(s["output"]).tobytes())]
+                    for s in c["samplers"]]
+            moves[c.get("name")] = digest([c["channels"], keys])
+        return digest(g), moves
+    except (KeyError, IndexError, TypeError, ValueError):
+        whole = _sha(path)
+        return whole, {c.get("name"): whole for c in clips}
+
+
 def snapshot(folder, commercial, samples):
     """(the shot file with every model pointing into the store, {shot name: its hash}, {model name: its hash})."""
     folder = Path(folder)
@@ -140,10 +210,11 @@ def snapshot(folder, commercial, samples):
             if clip and clip not in clips:
                 raise FilmError(f"shot {s['name']}: {m['name']} has no animation called '{clip}' (it has: "
                                 f"{', '.join(sorted(map(str, clips))[:20]) or 'none'})")
-    by_file, casts = {}, {}
+    by_file, bodies, casts = {}, {}, {}
     for m in film["models"]:
         by_file[m["path"]] = _keep(folder, m["path"])
-        casts[m["name"]] = by_file[m["path"]].stem
+        bodies[m["name"]] = _content(m["path"])
+        casts[m["name"]] = bodies[m["name"]][0][:20]
     for m in raw.get("models", []):
         path = (folder / m["file"]).resolve()
         m.setdefault("name", path.stem)
@@ -154,10 +225,12 @@ def snapshot(folder, commercial, samples):
     raw["commercial"] = film["commercial"] or commercial
     shared = {"size": film["size"], "fps": film["fps"], "samples": samples, "scripts": _scripts(),
               "blend": blend.stem if blend else None,
-              "models": [{**{k: v for k, v in m.items() if k != "path"}, "file": casts[m["name"]]} for m in film["models"]]}
+              "models": [{**{k: v for k, v in m.items() if k not in ("path", "clip")}, "file": bodies[m["name"]][0]}
+                         for m in film["models"]]}
     keys = {}
     for s in film["shots"]:
-        text = json.dumps({**shared, "shot": {k: v for k, v in s.items() if k != "name"}}, sort_keys=True)
+        moves = {m["name"]: bodies[m["name"]][1].get(s["clips"].get(m["name"], m["clip"])) for m in film["models"]}
+        text = json.dumps({**shared, "moves": moves, "shot": {k: v for k, v in s.items() if k not in ("name", "clips")}}, sort_keys=True)
         keys[s["name"]] = hashlib.sha256(text.encode()).hexdigest()[:16]
     return raw, keys, casts
 

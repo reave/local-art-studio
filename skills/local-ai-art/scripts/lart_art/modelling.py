@@ -29,11 +29,14 @@ def build(script, out, cfg, minutes=10, say=print):
             raise BuildError(" | ".join(why) or "Blender gave no reason")
         files = []
         out.mkdir(parents=True, exist_ok=True)
-        for name, facts in json.loads((work / "build.json").read_text(encoding="utf-8")).items():
+        told = json.loads((work / "build.json").read_text(encoding="utf-8"))
+        for name, facts in told["models"].items():
             files.append(shots._place(work / f"{name}.glb", out / f"{name}.glb"))
             size = " x ".join(f"{s:g}" for s in facts["size"])
             say(f"{name}: {size} m (X x Y x Z), {facts['triangles']} triangles"
                 + (f", clips: {', '.join(facts['clips'])}" if facts["clips"] else ""))
+        for line in told["spins"][:10]:
+            say(f"LOOK {line}: a spin, or a heading that crossed from -180 to 180?")
         return files
     finally:
         shutil.rmtree(work, ignore_errors=True)

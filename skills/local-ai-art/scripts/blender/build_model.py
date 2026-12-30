@@ -16,6 +16,7 @@ import bpy
 from mathutils import Vector
 
 FPS = 24
+_spins = []                  # what comes back to about the same heading by a whole turn
 _clips = {}                  # clip name: {object: [(seconds, {channel: value})]}
 
 
@@ -61,7 +62,15 @@ def bake():
             last = {c: v for _, ch in keys for c, v in ch.items()}
             first = {"location": rests[obj][0], "rotation": [math.degrees(a) for a in rests[obj][1]], "scale": tuple(rests[obj][2])}
             last = {**first, **last}                      # every channel, or the exporter fills in one from another clip
-            given = set()
+            given, turned = set(), first["rotation"]
+            for t, ch in keys:
+                if "rotation" in ch:
+                    turns = [abs(a - b) for a, b in zip(ch["rotation"], turned)]
+                    if "rotation" in given and any(a > 180 and min(a % 360, -a % 360) < 45 for a in turns):
+                        _spins.append(f"{obj.name} makes a whole turn before second {t:g} of {name}")
+                    turned = ch["rotation"]
+                    given.add("rotation")
+            given.clear()
             for _, ch in keys:
                 for c, v in ch.items():
                     if c not in given:
@@ -136,7 +145,7 @@ def save(out):
         done[c.name] = {"size": [round(x, 3) for x in hi - lo], "triangles": tris,
                         "clips": sorted(n for n, obs in _clips.items() if any(o.name in c.all_objects for o in obs))}
     with open(os.path.join(out, "build.json"), "w", encoding="utf-8") as f:
-        json.dump(done, f, indent=2)
+        json.dump({"models": done, "spins": _spins}, f, indent=2)
 
 
 try:
