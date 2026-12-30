@@ -4,6 +4,8 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 ## Unreleased
 
+**local-ai-art, new:** `render-shots` films 3D models as anime-lit shots with camera moves, using Blender 5.0 or newer. A shot file names the models (VRM, GLB or OBJ), the framing, the move and the look; you get stills to check first, then one MP4 per shot and a `scenes.json` for motion-video. A commercial film refuses a VRM whose own licence rules that out (exit 5). See `references/cinematic.md`. It has been run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
+
 **tabletop-maps, docs:** the Foundry export has now been imported into a real Foundry 14.371 (roof, clip, doors, sight and light all worked), and the guide covers what to do after importing.
 
 ## 0.8.0 (2026-12-29)
