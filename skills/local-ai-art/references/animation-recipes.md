@@ -81,7 +81,7 @@ The same prompt and settings with another seed can open her mouth or redraw her 
 ```
 
 - **You place the boxes**, in pixels of the start picture (`X,Y,WIDTH,HEIGHT`): the closed mouth, and any part that must not change. Give a part some detail and leave the background out of its box. `--eye` (twice) also reports closed or washed-out eyes.
-- **`REJECT`:** the mouth is open in two or more frames, or a part's match falls below 0.75. **`LOOK`:** a part is between 0.75 and 0.90, the eyes changed (a blink counts), or the face wasn't found in some frames. Exit 1 only when every take is rejected.
+- **`REJECT`:** the mouth is clearly open in any frame or slightly open in more than five, or a part's match falls below 0.75. **`LOOK`:** a part is between 0.75 and 0.90, the mouth is slightly open in a few frames, the eyes changed (a blink counts), or the face wasn't found in some frames. Exit 1 only when every take is rejected.
 - **For near-still shots only.** A turn or a big move changes the parts' shape and reads as a fault.
 - **It doesn't replace watching.** It can't see a changed nose highlight, a torn cape or a new object, and a pale or dark open mouth can get past it. The limits come from six takes of one character.
 

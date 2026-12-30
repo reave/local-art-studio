@@ -66,6 +66,28 @@ def test_exit_1_only_when_every_take_is_rejected(monkeypatch, tmp_path):
     run(monkeypatch, tmp_path, {"a.mp4": bad, "b.mp4": [picture()] * 3})
 
 
+def test_a_barely_parted_mouth_is_a_look_unless_it_lasts():
+    def rows(n, red):
+        return [{"face": 1, "mouth": red if i < n else 0, "eyes": None, "parts": {}} for i in range(20)]
+    box = (0, 0, 33, 23)  # limit 19.7 pixels
+    assert [takes.verdict(rows(n, red), box)["result"] for n, red in ((0, 0), (2, 20), (6, 20), (1, 45))] == \
+        ["pass", "look", "reject", "reject"]
+
+
+def test_grey_hair_over_the_face_does_not_read_as_closed_eyes():
+    """Skin was once taken from the whole face box, so hair there pulled it towards the iris colour."""
+    import cv2
+    f = picture()
+    f[82:109, 100:220] = f[62:82, 142:178] = f[62:82, 100:118] = f[62:82, 202:220] = (110, 110, 140)  # most of the face
+    faded = f.copy()
+    for x in (118, 178):
+        faded[66:80, x:x + 24] = (110, 140, 200)
+    mouth = (146, 110, 28, 16)
+    rows = takes.measure(cv2, f, [f, faded], mouth, takes.face_around(mouth, (320, 240)), {},
+                         [takes.box(e, (320, 240), "--eye") for e in EYES])
+    assert min(r["eyes"] for r in rows) > 0.9
+
+
 def test_a_missing_face_is_unknown_not_a_pass(monkeypatch, tmp_path, capsys):
     gone = np.random.default_rng(1).integers(0, 255, (240, 320, 3), np.uint8)
     gone[160:220, 130:190] = picture()[160:220, 130:190]

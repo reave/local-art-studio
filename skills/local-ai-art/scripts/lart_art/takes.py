@@ -7,8 +7,9 @@ import numpy as np
 
 PASS, LOOK, REJECT = "pass", "look", "reject"
 MOUTH_SHARE = 0.026     # of the mouth box, redder than the skin around it
+MOUTH_FRAMES = 5        # up to this many frames barely over it is only worth a look; twice as much in one is a reject
 PART_REJECT, PART_LOOK = 0.75, 0.90
-FACE_FOUND = 0.40       # below this the face wasn't found in the frame, so nothing is claimed about it
+FACE_FOUND = 0.50       # below this the face is missing or its eyes are shut, so nothing is claimed about the mouth
 TURNS = (-6, -3, 0, 3, 6)
 
 
@@ -52,13 +53,18 @@ def _lab(cv2, rgb):
     return cv2.cvtColor(rgb.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
 
 
-def _red(lab, mouth):
-    """Pixels in the mouth box clearly redder than the skin around it, but not bluer: that is purple hair crossing it."""
+def _skin(lab, mouth):
+    """The skin's colour, from the ring around the mouth. The whole face box holds too much hair for that."""
+    ring, (x0, y0) = _cut(lab, mouth, max(4, mouth[3] // 2))
     x, y, w, h = mouth
-    ring, (x0, y0) = _cut(lab, mouth, max(4, h // 2))
     around = np.ones(ring.shape[:2], bool)
     around[y - y0:y - y0 + h, x - x0:x - x0 + w] = False
-    d = _cut(lab, mouth)[0] - np.median(ring[around], axis=0)
+    return np.median(ring[around], axis=0)
+
+
+def _red(lab, mouth):
+    """Pixels in the mouth box clearly redder than the skin around it, but not bluer: that is purple hair crossing it."""
+    d = _cut(lab, mouth)[0] - _skin(lab, mouth)
     return int(((d[..., 1] > 7) & (d[..., 2] > -18)).sum())
 
 
@@ -80,7 +86,7 @@ def measure(cv2, start, frames, mouth, face, parts, eyes=()):
     lab0 = _lab(cv2, start)
     tpl = _cut(grey0, face)[0]
     red0 = _red(lab0, mouth)
-    skin = np.median(_cut(lab0, face)[0].reshape(-1, 3), axis=0)
+    skin = _skin(lab0, mouth)
     eye0 = [(e, *_eye(lab0, e, skin)) for e in eyes]
     mid = (face[0] + face[2] / 2, face[1] + face[3] / 2)
     inner = np.s_[4:-4, 4:-4]
@@ -127,12 +133,13 @@ def verdict(rows, mouth):
 
     if opened:
         peak = max(opened, key=lambda i: rows[i]["mouth"])
-        add(REJECT if len(opened) > 1 else LOOK, f"mouth open in {len(opened)} of {len(rows)} frames, most at frame {peak}")
+        clear = len(opened) > MOUTH_FRAMES or rows[peak]["mouth"] > 2 * limit
+        add(REJECT if clear else LOOK, f"mouth open in {len(opened)} of {len(rows)} frames, most at frame {peak}")
     for n, (v, i) in worst.items():
         if v < PART_LOOK:
             add(REJECT if v < PART_REJECT else LOOK, f"{n} changed, match {v:.2f} at frame {i}")
     if unknown:
-        add(LOOK, f"face not found in {len(unknown)} frames, first at frame {unknown[0]}; nothing is known about them")
+        add(LOOK, f"face not found, or eyes shut, in {len(unknown)} frames, first at frame {unknown[0]}; the mouth there is unknown")
     if low:
         add(LOOK, f"eyes closed or washed out in {len(low)} frames, first at frame {low[0]}")
     return {"result": result, "why": why, "mouth_open": len(opened), "unknown": len(unknown), "eyes_low": len(low),
