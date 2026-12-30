@@ -300,6 +300,59 @@ def test_real_blender_draws_two_tones_and_an_outline_and_plays_a_clip(real_blend
     assert not len(moved) or moved.mean() > 200, "the clip carried the ball out to the right"
 
 
+MAKE_UNLIT = """
+import bpy, json, struct, sys
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(-0.8, 0, 0.5))
+ball = bpy.context.object
+bpy.ops.mesh.primitive_plane_add(size=1, location=(0.8, 0, 0.5), rotation=(1.5708, 0, 0))
+card = bpy.context.object
+img = bpy.data.images.new("half", 8, 8, alpha=True)
+img.pixels = [c for y in range(8) for x in range(8) for c in (0.05, 0.05, 0.8, float(y > 3))]
+img.pack()
+for o, name in ((ball, "ball"), (card, "card")):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (0.8, 0.02, 0.02, 1)
+    if name == "card":
+        t = m.node_tree.nodes.new("ShaderNodeTexImage")
+        t.image = img
+        m.node_tree.links.new(t.outputs[0], b.inputs["Base Color"])
+        m.node_tree.links.new(t.outputs[1], b.inputs["Alpha"])
+    o.data.materials.append(m)
+bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format="GLB")
+d = open(sys.argv[-1], "rb").read()
+n = struct.unpack("<I", d[12:16])[0]
+g = json.loads(d[20:20 + n])
+g["extensionsUsed"] = ["KHR_materials_unlit"]
+for m in g["materials"]:
+    m["extensions"] = {"KHR_materials_unlit": {}}
+    m["alphaMode"] = "MASK" if m["name"] == "card" else "OPAQUE"
+j = json.dumps(g).encode()
+j += b" " * (-len(j) % 4)
+open(sys.argv[-1], "wb").write(struct.pack("<4sIIII", b"glTF", 2, 20 + len(j) + len(d) - 20 - n, len(j), 0x4E4F534A) + j + d[20 + n:])
+"""
+
+
+def test_real_blender_reads_unlit_materials_the_way_vrm_files_carry_them(real_blender, tmp_path):
+    (tmp_path / "make.py").write_text(MAKE_UNLIT)
+    made = blender.run(real_blender, tmp_path / "make.py", [tmp_path / "a.glb"])
+    assert made.returncode == 0, made.stderr
+    (tmp_path / "s.json").write_text(json.dumps({
+        "size": "320x180", "models": [{"file": "a.glb"}],
+        "look": {"sun": [-60, 30], "haze": 0, "glow": 0, "rim_strength": 0, "sky": [0, 0.5, 0], "horizon": [0, 0.5, 0], "outline": 20},
+        "shots": [{"name": "a", "seconds": 0.1, "camera": {"from": [0, -5, 0.5], "look_from": [0, 0, 0.5], "fstop": 0, "lens": 40}}]}))
+    shots.render(shots.load(tmp_path / "s.json"), tmp_path / "o", {}, still=True, samples=8)
+    a = np.asarray(Image.open(tmp_path / "o" / "a_start.png").convert("RGB")).astype(int)
+    ball, card = a[:, :160], a[:, 160:]
+    red = (ball[..., 0] > 100) & (ball[..., 1] < 80)
+    assert red.sum() > 1500 and np.ptp(ball[red][:, 0]) > 40, "an unlit material still gets a lit and a shadow tone"
+    assert (ball.max(axis=2) < 60).sum() > 60, "and an outline"
+    blue = np.nonzero((card[..., 2] > 80) & (card[..., 1] < 100))
+    assert 0.4 < np.ptp(blue[0]) / np.ptp(blue[1]) < 0.6, "the cut-out half of the picture is clear"
+
+
 def test_real_blender_names_a_missing_clip(real_blender, tmp_path):
     (tmp_path / "make.py").write_text(MAKE)
     blender.run(real_blender, tmp_path / "make.py", [tmp_path / "ball.glb"])

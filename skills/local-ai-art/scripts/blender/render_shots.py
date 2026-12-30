@@ -216,7 +216,7 @@ class Nodes:
 
 def source_of(node, name):
     """What feeds an input: the linked socket, else its value (None when the input does not exist)."""
-    s = node.inputs.get(name)
+    s = node.inputs[name] if isinstance(name, int) else node.inputs.get(name)
     if s is None:
         return None
     if s.is_linked:
@@ -249,9 +249,10 @@ def read_material(mat):
     plain = by_kind.get("ShaderNodeEmission") or by_kind.get("ShaderNodeBackground")
     if plain:                                             # an unlit glTF material, the fallback most VRM files carry
         got["colour"] = source_of(plain, "Color")
-        mixer = by_kind.get("ShaderNodeMixShader")
-        if mixer and "ShaderNodeBsdfTransparent" in by_kind:
-            got["alpha"] = source_of(mixer, 0)
+        for n in mat.node_tree.nodes:                     # the importer also adds a mixer driven by the light path
+            fac = source_of(n, 0) if n.bl_idname == "ShaderNodeMixShader" else None
+            if isinstance(fac, bpy.types.NodeSocket) and fac.node.bl_idname != "ShaderNodeLightPath":
+                got["alpha"] = fac
     return got
 
 
