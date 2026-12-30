@@ -71,6 +71,7 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 |---|---|---|
 | New anime image | `txt2img --prompt "<tags>" [--size 832x1216] [--count 4]` | `references/prompting.md` |
 | New painterly or tabletop image, commercial-safe | `txt2img --model sdxl_base --prompt "<sentence>" [--control cn_depth=guide.png:0.6:0.6] [--hires 1.5]` | `references/brief-format.md` |
+| New image with lettering, people, a prop on a plain background, or a battle map (if the `zimage` group is installed) | `txt2img --model zimage_turbo --prompt "<sentence>"` | `references/prompting.md` |
 | Restyle / clean up / re-render existing art, keep pose & design | `img2img --image P --prompt "<tags describing it>" [--denoise 0.5] [--mask M.png] [--init2 P2 --blend 0.5]` | `references/repaint-recipes.md` |
 | Repaint a big plate in tiles, keep its lettering | `repaint --image P --prompt "<style>" [--scale 2] [--keep x0,y0,x1,y1] [--control-tile] [--guide M[:T]=G.png ...] --out F.png` | `references/repaint-recipes.md` |
 | Repaint a cut-out sprite, same silhouette | `repaint-sprite --image P --prompt "<style>" --out F.png` | `references/repaint-recipes.md` |

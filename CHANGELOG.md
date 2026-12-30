@@ -2,7 +2,7 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/). The version lives in `.claude-plugin/plugin.json`. Bump it with `python tools/bump_version.py patch|minor|major`, and merging to `main` publishes a release with the built zips.
 
-## Unreleased
+## 0.8.0 (2026-12-29)
 
 **Changed behaviour:** `start` now keeps ComfyUI's Python side offline too, not only its web page. A custom node that downloads its model on first use fails until you set `"offline": false` in the profile and restart ComfyUI. Code that opens its own connections is still not stopped.
 
@@ -20,7 +20,7 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 **wallpaper-engine-builder, new:** a starter project in `starter/`. It is a small working wallpaper (a night valley, a clock, windows that glow with your music) that needs only Node.js, with settings, a frame limit, tests, the `guard` and `build` commands the installer expects, and a browser preview. Put your own painting in `art/` to replace the valley.
 
-**tabletop-maps, new:** the Foundry export includes roofs and animated layers as tiles. A roof fades when a token walks under it. Upload the export's `layers` folder with the map image. Not yet tried in a running Foundry 14.
+**tabletop-maps, new:** the Foundry export includes roofs and animated layers as tiles. A roof fades when a token walks under it. Upload the export's `layers` folder with the map image. Foundry 14.371's own code accepts the file; an import into a running world is not yet tried.
 
 ## 0.7.0 (2026-12-29)
 
