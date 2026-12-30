@@ -64,7 +64,7 @@ def test_the_sheet_enlarges_every_shape_and_wraps_long_words(tmp_path, size):
     marked = Image.new("RGB", size, "white")
     marked.paste("red", (size[0] // 2 - 50, 20, size[0] // 2 + 50, 120))
     marked.save(tmp_path / "n.png")
-    pages = [Image.open(x).convert("RGB") for x in design.sheet(d, str(tmp_path / "n.png"), out)]
+    pages = [Image.open(x).convert("RGB") for x in design.sheet(d, str(tmp_path / "n.png"), out)[0]]
     assert _red_width(pages[1]) > 1.3 * _red_width(pages[0])
     edge = pages[0].crop((pages[0].width - 8, pages[0].height - 60, pages[0].width, pages[0].height)).convert("L")
     assert edge.getextrema()[0] > 200
@@ -85,15 +85,36 @@ def test_a_small_figure_is_enlarged_and_its_feet_are_shown(tmp_path):
     im.paste("navy", (600, 500, 700, 900))
     im.paste("red", (600, 860, 700, 900))
     im.save(tmp_path / "n.png")
-    whole, upper, lower = (Image.open(x).convert("RGB") for x in design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg")))
+    whole, upper, lower = (Image.open(x).convert("RGB") for x in design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg"))[0])
     assert _red_width(upper) == 0
     assert _red_width(lower) > 3 * _red_width(whole)
 
 
-def test_a_busy_background_keeps_the_whole_picture():
-    im = Image.new("RGB", (400, 600), "white")
-    im.paste("black", (0, 0, 200, 600))
-    assert design._subject(im) == (0, 0, 400, 600)
+def test_one_dark_corner_is_still_a_plain_background():
+    im = Image.new("RGB", (400, 600), (200, 200, 200))
+    im.paste((150, 150, 150), (380, 580, 400, 600))
+    im.paste("navy", (150, 200, 250, 400))
+    x0, y0, x1, y1 = design._subject(im)
+    assert x0 > 100 and y0 > 150
+
+
+def test_a_painted_background_is_reported_and_a_box_enlarges_the_figure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(comfy, "init", lambda: None)
+    d, n = str(tmp_path / "k"), str(tmp_path / "n.png")
+    design.new(d, [picture(tmp_path / "m.png", size=(832, 1216))], {"boots": "red"}, "yes")
+    im = Image.new("RGB", (832, 1216), "white")
+    im.paste("black", (0, 0, 416, 1216))
+    im.paste("red", (600, 860, 700, 900))
+    im.save(n)
+    comfy.main(["design", "sheet", d, n, "--out", str(tmp_path / "a")])
+    assert "WARNING" in (err := capsys.readouterr().err) and "--box new=" in err
+    comfy.main(["design", "sheet", d, n, "--out", str(tmp_path / "b"), "--box", "new=550,500,200,420"])
+    assert "--box new=" not in capsys.readouterr().err
+    widths = [_red_width(Image.open(tmp_path / x / "01-n-check-lower.jpg").convert("RGB")) for x in "ab"]
+    assert widths[1] > 2 * widths[0]
+    for bad in ("new=1,2,3", "2=1,1,5,5", "new=5000,0,10,10"):
+        with pytest.raises(SystemExit):
+            comfy.main(["design", "sheet", d, n, "--out", str(tmp_path / "c"), "--box", bad])
 
 
 def test_every_master_stands_beside_the_new_picture(tmp_path):
@@ -104,7 +125,7 @@ def test_every_master_stands_beside_the_new_picture(tmp_path):
         Image.new("RGB", (600, 900), c).save(path)
     Image.new("RGB", (600, 900), "green").save(tmp_path / "n.png")
     design.new(d, masters, {"cape": "navy"}, "yes")
-    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg"))[0]).convert("RGB")
+    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg"))[0][0]).convert("RGB")
     y, third = 200, page.width // 3
     seen = [page.getpixel((third * n + third // 2, y)) for n in range(3)]
     assert [max(range(3), key=px.__getitem__) for px in seen] == [0, 2, 1]  # red, blue, green
