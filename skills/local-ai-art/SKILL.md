@@ -104,6 +104,8 @@ Other commands (all take `-h`):
 |---|---|
 | `status` / `start` | Show the stack, models, GPU and queue / start ComfyUI. |
 | `edit --image P --prompt "make it night"` | Change a picture by instruction (FLUX.2 klein); up to 3 more `--image` as references. Needs the `edit` group. |
+| `animate ... --large` | A finished shot: about twice the default pixels, steadier detail, more memory and time. |
+| `upscale-video --video P [--short 1080]` | Sharpen a finished clip (SeedVR2). Optional last step; doesn't fix a drifting face. Needs the `video_upscale` group. |
 | `verify [--groups G]` | Check installed model files against the catalogue's SHA-256; changes nothing. |
 | `free` / `stop [--force]` | Unload models / shut ComfyUI down. Both refuse while jobs are queued. Only `stop` takes `--force` (it loses the jobs); `free` has no flag. |
 | `clean [--days 7] [--list]` / `clean --yes` | Show the copies of inputs and results this skill left inside ComfyUI, older than a week / delete them. Run `--yes` only after the user saw the totals and agreed: a result whose copy in `--out` is gone exists only there. |
