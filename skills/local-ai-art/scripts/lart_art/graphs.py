@@ -370,6 +370,48 @@ def build_upscale(image, model_id="realesrgan_x4", *, catalogue, filename_prefix
     }
 
 
+def build_upscale_video(video, model_id="seedvr2_7b", *, short=1080, seed=0, catalogue,
+                        filename_prefix="claude/video_up"):
+    """SeedVR2: one restoring step over a clip resized to `short` pixels on its shorter side. `video` is an
+    already-staged input name. ComfyUI's own template with the tiled VAE and memory-sized chunks, so a 5 s 1080p clip
+    fits a 32 GB card. The clip's sound and frame rate are kept."""
+    m = entry(catalogue, model_id, "video_upscale")
+    vae = entry(catalogue, parts(catalogue, model_id)[0], "vae")
+    tiles = {"tile_size": 512, "overlap": 128, "temporal_size": 64, "temporal_overlap": 8}
+    return {
+        "1": {"class_type": "LoadVideo", "_meta": {"title": "Clip"}, "inputs": {"file": video}},
+        "2": {"class_type": "GetVideoComponents", "_meta": {"title": "Frames, sound, rate"}, "inputs": {"video": ["1", 0]}},
+        "3": {"class_type": "ResizeImageMaskNode", "_meta": {"title": "Resize"},
+              "inputs": {"input": ["2", 0], "resize_type": "scale shorter dimension",
+                         "resize_type.shorter_size": int(short), "scale_method": "lanczos"}},
+        "4": {"class_type": "SeedVR2Preprocess", "_meta": {"title": "Pad"}, "inputs": {"resized_images": ["3", 0]}},
+        "5": {"class_type": "VAELoader", "_meta": {"title": "VAE"}, "inputs": {"vae_name": _basename(vae["dest"])}},
+        "6": {"class_type": "UNETLoader", "_meta": {"title": "SeedVR2"},
+              "inputs": {"unet_name": _basename(m["dest"]), "weight_dtype": "default"}},
+        "7": {"class_type": "VAEEncodeTiled", "_meta": {"title": "Encode"},
+              "inputs": {"pixels": ["4", 0], "vae": ["5", 0], **tiles}},
+        # An overlap under 3 joins chunks with a hard cut: SeedVR2TemporalMerge has nothing to fade over.
+        "8": {"class_type": "SeedVR2TemporalChunk", "_meta": {"title": "Chunks that fit the memory"},
+              "inputs": {"latent": ["7", 0], "temporal_overlap": 3, "chunking_mode": "auto"}},
+        "9": {"class_type": "SeedVR2Conditioning", "_meta": {"title": "Conditioning"},
+              "inputs": {"model": ["6", 0], "vae_conditioning": ["8", 0]}},
+        "10": {"class_type": "KSampler", "_meta": {"title": "Restore (one step)"},
+               "inputs": {"model": ["6", 0], "positive": ["9", 0], "negative": ["9", 1], "latent_image": ["8", 0],
+                          "seed": int(seed), "steps": 1, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple",
+                          "denoise": 1.0}},
+        "11": {"class_type": "SeedVR2TemporalMerge", "_meta": {"title": "Join the chunks"},
+               "inputs": {"latents": ["10", 0], "temporal_overlap": ["8", 1]}},
+        "12": {"class_type": "VAEDecodeTiled", "_meta": {"title": "Decode"},
+               "inputs": {"samples": ["11", 0], "vae": ["5", 0], **tiles}},
+        "13": {"class_type": "SeedVR2PostProcessing", "_meta": {"title": "Match the clip's colours"},
+               "inputs": {"images": ["12", 0], "original_resized_images": ["3", 0], "color_correction_method": "lab"}},
+        "14": {"class_type": "CreateVideo", "_meta": {"title": "Video"},
+               "inputs": {"images": ["13", 0], "audio": ["2", 1], "fps": ["2", 2]}},
+        "15": {"class_type": "SaveVideo", "_meta": {"title": "Save"},
+               "inputs": {"video": ["14", 0], "filename_prefix": filename_prefix, "format": "auto", "codec": "auto"}},
+    }
+
+
 def build_cutout(image, model_id="birefnet", *, catalogue, filename_prefix="claude/cutout"):
     """BiRefNet background removal -> RGBA PNG (the foreground mask becomes the alpha channel)."""
     m = entry(catalogue, model_id, "cutout")

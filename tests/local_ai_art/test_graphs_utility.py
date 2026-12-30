@@ -394,3 +394,18 @@ def test_submit_says_so_when_comfyui_cannot_be_reached(monkeypatch, tmp_path):
     monkeypatch.setattr(comfy, "call", call)
     with pytest.raises(SystemExit, match="could not hand the job to ComfyUI"):
         comfy.submit({}, str(tmp_path / "out"), "")
+
+
+def test_submit_copies_results_and_not_the_clip_a_workflow_loaded(tmp_path, monkeypatch):
+    """LoadVideo lists its source clip among the job's outputs, with type "input"."""
+    out = tmp_path / "ComfyUI" / "output"
+    out.mkdir(parents=True)
+    (out / "big.mp4").write_bytes(b"result")
+    monkeypatch.setattr(comfy, "COMFY", str(tmp_path / "ComfyUI"))
+    outputs = {"1": {"images": [{"filename": "source.mp4", "subfolder": "", "type": "input"}]},
+               "2": {"images": [{"filename": "preview.png", "subfolder": "", "type": "temp"}]},
+               "3": {"images": [{"filename": "big.mp4", "subfolder": "", "type": "output"}]}}
+    monkeypatch.setattr(comfy, "call", lambda path, body=None, **k: {"prompt_id": "p"} if path == "/prompt" else
+                        {"p": {"status": {"status_str": "success"}, "outputs": outputs}})
+    copied = comfy.submit({}, str(tmp_path / "copies"), "x")
+    assert [os.path.basename(p) for p in copied] == ["x_big.mp4"]

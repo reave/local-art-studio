@@ -6,6 +6,7 @@ Clips, seamless loops, walk-cycle strips and the asset guard that keeps a good s
 
 - Wan or AnimeGen
 - Prompt rules
+- Finished shots: `--large`, then `upscale-video`
 - Seamless loops
 - Walk cycles: `cut-cycle`
 - The guarded walk-strip sequence
@@ -31,6 +32,20 @@ Switch to AnimeGen when Wan keeps sprouting artifacts and near-stillness is acce
 - **81 frames** (5 s at 16 fps) is the default and the right length. 121 frames drift more and the figure's colours wander. Frame counts are snapped to 4n+1.
 - **Re-seed, don't keep a melted hand or face.** Hands near the face are fragile. Use `--seed`.
 - **One figure per clip.** A figure that must look like one person in every frame comes from one clip of that figure's own painting, never from pasted parts of several clips.
+
+## Finished shots: `--large`, then `upscale-video`
+
+```powershell
+& $comfy animate --image shot\keyframe.png --prompt "her cape moves in the wind" --large --out shot
+& $comfy upscale-video --video shot\video_00055_.mp4 --out shot      # 1080 px on the shorter side
+```
+
+1. **Spend the time on `--large` first.** It draws about twice the pixels, so small detail (eyes, armor, emblems) holds together better. Upscaling a small clip can't bring that back.
+2. **`upscale-video` is an optional last step** (SeedVR2, the `video_upscale` group). Against a plain resize it gave sharper hair, eyes and edges, but also pale outlines on hair and a faint grain on flat areas. It doesn't mend a face that drifts: re-seed the clip instead. `--short 1440` or `2160` goes higher, with more memory and time.
+3. **It works in chunks sized to the free video memory,** so it unloads other models first when nothing is queued. Tested on one 5 s clip with a 32 GB card (79 s, 22 GB peak); smaller cards are untested.
+4. **Watch the result.** Compare it with the clip you started from, and keep that one if the lines look too hard.
+
+A clip made from a NoobAI picture stays non-commercial after both steps; the record is carried along.
 
 ## Seamless loops
 

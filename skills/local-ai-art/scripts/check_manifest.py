@@ -11,7 +11,7 @@ from pathlib import Path
 REQUIRED = ("id", "group", "repo", "path", "dest", "bytes", "license", "license_url",
             "kind", "purpose", "commercial_output", "license_summary", "default_for")
 KINDS = ("checkpoint", "diffusion_model", "lora", "text_encoder", "vae", "controlnet",
-         "upscale", "cutout", "image_to_3d", "image_edit")
+         "upscale", "cutout", "image_to_3d", "image_edit", "video_upscale")
 COMMERCIAL = ("yes", "restricted", "no")
 DEST_PREFIXES = ("checkpoints/", "diffusion_models/", "loras/", "text_encoders/", "vae/",
                  "controlnet/", "model_patches/", "upscale_models/", "clip_vision/", "background_removal/", "3d/")

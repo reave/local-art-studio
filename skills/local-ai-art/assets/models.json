@@ -296,6 +296,41 @@
       "commercial_output": "yes",
       "license_summary": "Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights.",
       "default_for": []
+    },
+    {
+      "id": "seedvr2_7b",
+      "group": "video_upscale",
+      "repo": "Comfy-Org/SeedVR2",
+      "path": "diffusion_models/seedvr2_7b_fp8_e4m3fn.safetensors",
+      "dest": "diffusion_models/seedvr2_7b_fp8_e4m3fn.safetensors",
+      "bytes": 8240979248,
+      "sha256": "5065e77d647dd553d9090a81e20d6de590d931a61df79d785e008433926ee418",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/Comfy-Org/SeedVR2",
+      "kind": "video_upscale",
+      "purpose": "Upscales and sharpens a finished clip (SeedVR2 7B, one step)",
+      "commercial_output": "yes",
+      "license_summary": "Apache-2.0 (declared on the model card): you may use the model and sell or publish what it produces, keeping the licence notice if you redistribute the weights.",
+      "default_for": [],
+      "parts": [
+        "seedvr2_vae"
+      ]
+    },
+    {
+      "id": "seedvr2_vae",
+      "group": "video_upscale",
+      "repo": "Comfy-Org/SeedVR2",
+      "path": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "dest": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "bytes": 501324814,
+      "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/Comfy-Org/SeedVR2",
+      "kind": "vae",
+      "purpose": "VAE used by SeedVR2",
+      "commercial_output": "yes",
+      "license_summary": "Apache-2.0 (declared on the model card): you may use the model and sell or publish what it produces, keeping the licence notice if you redistribute the weights.",
+      "default_for": []
     }
   ],
   "tiers": {

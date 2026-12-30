@@ -24,6 +24,7 @@ file in place by hand, and workflows that need it (for example the image3d route
 - image3d
 - zimage
 - edit
+- video_upscale
 - Tools
 
 ## images
@@ -108,6 +109,13 @@ file in place by hand, and workflows that need it (for example the image3d route
 | `klein_4b` | Edits a picture by instruction, with reference pictures (FLUX.2 klein 4B, 4 steps) | 7.75 GB | [apache-2.0](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/blob/main/split_files/diffusion_models/flux-2-klein-4b.safetensors) |
 | `klein_text` | Qwen3 4B text encoder used by FLUX.2 klein | 8.04 GB | [apache-2.0](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/blob/main/split_files/text_encoders/qwen_3_4b.safetensors) |
 | `klein_vae` | VAE used by FLUX.2 klein | 336 MB | [apache-2.0](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it generates, keeping the licence notice if you redistribute the weights. | [Comfy-Org/Flux-2-Klein-4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/blob/main/split_files/vae/flux2-vae.safetensors) |
+
+## video_upscale
+
+| id | purpose | size | licence | commercial output | summary | link |
+|---|---|---|---|---|---|---|
+| `seedvr2_7b` | Upscales and sharpens a finished clip (SeedVR2 7B, one step) | 8.24 GB | [apache-2.0](https://huggingface.co/Comfy-Org/SeedVR2) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it produces, keeping the licence notice if you redistribute the weights. | [Comfy-Org/SeedVR2](https://huggingface.co/Comfy-Org/SeedVR2/blob/main/diffusion_models/seedvr2_7b_fp8_e4m3fn.safetensors) |
+| `seedvr2_vae` | VAE used by SeedVR2 | 501 MB | [apache-2.0](https://huggingface.co/Comfy-Org/SeedVR2) | yes | Apache-2.0 (declared on the model card): you may use the model and sell or publish what it produces, keeping the licence notice if you redistribute the weights. | [Comfy-Org/SeedVR2](https://huggingface.co/Comfy-Org/SeedVR2/blob/main/vae/seedvr2_ema_vae_fp16.safetensors) |
 
 ## Tools
 

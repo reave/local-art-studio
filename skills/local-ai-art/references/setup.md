@@ -51,6 +51,7 @@ Exit codes: 0 done (or plan printed), 2 unknown group or `-AcceptLicenses` id, o
 | `paint` | `sdxl_base` (SDXL 1.0 base, the painterly and tabletop default) | 6.9 GB | yes |
 | `control` | `cn_depth`, `cn_canny`, `cn_openpose`, `cn_union` (SDXL ControlNets) | 10.0 GB | yes |
 | `upscale` | `realesrgan_x4` | 0.07 GB | yes |
+| `video_upscale` | `seedvr2_7b`, `seedvr2_vae` (sharpens finished clips) | 8.7 GB | yes |
 | `cutout` | `birefnet` (background removal) | 0.44 GB | yes |
 | `image3d` | `trellis2`, `trellis2_shape_vae`, `trellis2_texture_vae`, plus the manual `dinov3_vitl` | 7.3 GB + 1.2 GB by hand | yes; `dinov3_vitl` restricted |
 | `paint_dreamshaper` | `dreamshaper_lightning` (opt-in art model) | 6.9 GB | restricted |
