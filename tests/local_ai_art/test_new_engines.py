@@ -132,3 +132,53 @@ def test_bad_edit_arguments_stop_before_any_work(cli, tmp_path, extra, say):
     with pytest.raises(SystemExit) as e:
         comfy.main(["edit", "--image", img, "--prompt", "x", *extra])
     assert say in str(e.value.code) and not cli[0]
+
+
+# ------------------------------------------------------------ upscale-video and animate --large
+def test_upscale_video_graph_keeps_sound_and_rate_and_fades_between_chunks():
+    g = graphs.build_upscale_video("claude/a.mp4", short=1080, seed=5, catalogue=CAT)
+    assert g["6"]["inputs"]["unet_name"] == "seedvr2_7b_fp8_e4m3fn.safetensors"
+    assert g["5"]["inputs"]["vae_name"] == "seedvr2_ema_vae_fp16.safetensors"
+    assert g["3"]["inputs"]["resize_type.shorter_size"] == 1080
+    assert g["14"]["inputs"]["audio"] == ["2", 1] and g["14"]["inputs"]["fps"] == ["2", 2]
+    assert g["8"]["inputs"]["temporal_overlap"] >= 3 and g["11"]["inputs"]["temporal_overlap"] == ["8", 1]
+    assert (g["10"]["inputs"]["steps"], g["10"]["inputs"]["seed"]) == (1, 5)
+    for node in g.values():
+        assert all(v[0] in g for v in node["inputs"].values() if isinstance(v, list))
+
+
+def test_upscale_video_command(cli, tmp_path, monkeypatch, capsys):
+    sent, install = cli
+    calls = []
+    busy = {}
+    monkeypatch.setattr(comfy, "call", lambda path, body=None, timeout=60: calls.append(path) or busy)
+    monkeypatch.setattr(comfy.time, "sleep", lambda s: None)
+    monkeypatch.setattr(comfy, "video_size", lambda p: (1344, 768))
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+    args = ["upscale-video", "--video", str(clip), "--out", str(tmp_path)]
+    with pytest.raises(SystemExit) as e:
+        comfy.main(args)
+    assert e.value.code == 2 and "video_upscale group" in capsys.readouterr().err
+    install("video_upscale")
+    for short in ("768", "2161"):
+        with pytest.raises(SystemExit, match="shorter side"):
+            comfy.main([*args, "--short", short])
+    with pytest.raises(SystemExit, match="not found"):
+        comfy.main(["upscale-video", "--video", str(tmp_path / "no.mp4"), "--out", str(tmp_path)])
+    assert not sent and not calls
+    comfy.main(args)
+    assert sent[0]["1"]["inputs"]["file"] == "claude/clip.mp4" and calls == ["/queue", "/free"]
+    busy["queue_running"] = [1]
+    comfy.main(args)
+    assert len(sent) == 2 and calls[2:] == ["/queue"]  # another job's models are left alone
+
+
+@pytest.mark.parametrize("flags, size", [([], (960, 544)), (["--large"], (1344, 768))])
+def test_animate_large_doubles_the_pixels(cli, tmp_path, monkeypatch, flags, size):
+    sent, install = cli
+    install("video")
+    monkeypatch.setattr(comfy, "installed_video_models", lambda: ["wan"])
+    comfy.main(["animate", "--image", picture(tmp_path / "k.png", (2016, 1152)), "--prompt", "wind", *flags,
+                "--out", str(tmp_path)])
+    assert (sent[0]["12"]["inputs"]["width"], sent[0]["12"]["inputs"]["height"]) == size

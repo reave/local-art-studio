@@ -13,6 +13,7 @@ The rule for every default: the licence must let the user sell or publish what t
 - image3d: image-to-3D with ComfyUI's native TRELLIS.2
 - ControlNets for NoobAI
 - Opt-in: Z-Image Turbo and FLUX.2 klein
+- Opt-in: SeedVR2 video upscaling
 - Sampling defaults
 
 ## paint: one SDXL-class checkpoint for painterly fantasy and top-down scenes
@@ -134,6 +135,16 @@ Other models, from a December 2026 comparison (gpuwerk.com), licences not read a
 - **Ming-Image-0.2-Design** (MIT) and **HiDream-O1-Image** (MIT): commercial-safe, but not evaluated here.
 - **Qwen-Image-2512** (Apache-2.0): 20B parameters, about 30 GB at fp8.
 - **Qwen-Image-2.1:** research licence.
+
+## Opt-in: SeedVR2 video upscaling
+
+Checked on 2026-12-30 against `Comfy-Org/SeedVR2` (revision `a31b4bb0`) and ComfyUI's SeedVR2 tutorial and video template. ComfyUI 0.46.0 has the nodes built in.
+
+Pick: **SeedVR2 7B, fp8** (`seedvr2_7b`, 8.24 GB) with its VAE (`seedvr2_vae`, 0.50 GB), Apache-2.0 on the model card. One 5 s clip was compared with a plain resize on a 32 GB card: a modest gain, so it is an extra step and no default. The 3B files (3.4 GB at fp8) and the "sharp" 7B files were not tested.
+
+Differences from the template: the 7B model, a target size instead of a 2x multiplier, tiled VAE, chunks sized to the free memory with an overlap that fades, and colour matching.
+
+**LTX-2.5** was considered for larger clips. Its licence allows free commercial use only under $10M yearly revenue, so it can't be a commercial-safe entry.
 
 ## Sampling defaults
 
