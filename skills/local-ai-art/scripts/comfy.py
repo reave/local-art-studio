@@ -840,21 +840,19 @@ GPU_APP_SKIP = (
 
 
 def parse_gpu_apps(text):
-    """Process names from the `Processes:` table of plain `nvidia-smi` output."""
-    apps, in_procs = [], False
-    for line in text.splitlines():
-        if "Processes:" in line:
-            in_procs = True
-        elif in_procs and line.startswith("|") and (" C " in line or " G " in line or "C+G" in line):
-            name = line.split()[-3] if len(line.split()) > 3 else line
-            apps.append(os.path.basename(name.strip("|").strip().replace("\\", "/")))
-    return sorted({a for a in apps if a and a not in GPU_APP_SKIP and not a.startswith("...")})
+    """Program names from `nvidia-smi --query-compute-apps=process_name` (one full path per line). A process that
+    nvidia-smi may not name shows as `[Insufficient Permissions]` or `[N/A]` and is left out."""
+    apps = {line.strip().replace("\\", "/").rsplit("/", 1)[-1] for line in text.splitlines()}
+    skip = {a.lower() for a in GPU_APP_SKIP}
+    return sorted(a for a in apps if a and not a.startswith("[") and a.lower() not in skip)
 
 
 def gpu_apps():
     """Other programs using the GPU (helps tell whether the user is gaming). [] if nvidia-smi fails."""
     try:
-        r = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=15)
+        # Not the plain table: it cuts long paths short, so a game with a long name would go unseen.
+        r = subprocess.run(["nvidia-smi", "--query-compute-apps=process_name", "--format=csv,noheader"],
+                           capture_output=True, text=True, timeout=15)
     except Exception:
         return []
     return parse_gpu_apps(r.stdout or "")

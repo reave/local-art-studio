@@ -12,6 +12,7 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 - `verify` checks the model files already on disk against the catalogue's SHA-256, and changes nothing.
 
 **local-ai-art, fixed:**
+- `status` names a running game even when its path is long. `nvidia-smi` cut such names short, so they were dropped.
 - A ControlNet that doesn't belong to the chosen model is refused before anything runs.
 - `run` checks the licence of a LoRA named by a `<lora:...>` tag in a custom node, or without its file extension.
 - `repaint`, `repaint-sprite` and `cutout --clean` record the models behind their result, so a commercial video can refuse it.
