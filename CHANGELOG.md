@@ -5,9 +5,13 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 ## Unreleased
 
 **local-ai-art, new:**
+- `repeat PICTURE.png` renders a saved picture again from the record inside it and compares every pixel with the original (exit 1 when they differ). It tries with the models just loaded and already in use, because the same settings come out slightly differently. It needs the source pictures too, if there were any, and doesn't cover clips or repaint results. An exact match can't be promised after a change of model file, ComfyUI, PyTorch, driver or GPU, so keep the original file.
+- `design` keeps a character, costume, ship or set the same between pictures. Lock the approved picture and the parts that must not change (`design new`), look at each new picture beside it (`design sheet`), and record an answer for every part (`design judge`). `design check` exits 0 only when every part of every picture was judged and none drifted; a picture nobody judged is "needs-eyes", never a pass.
 - `animate --large` makes clips at about twice the default pixels (1344x768 in widescreen), for finished shots.
 - `upscale-video` upscales and sharpens a finished clip to 1080p or more with SeedVR2. It is optional and needs the `video_upscale` group (8.7 GB, Apache-2.0). It doesn't mend a face that drifts.
 - `render-shots` films 3D models as anime-lit shots with camera moves, using Blender 5.0 or newer. A shot file names the models (VRM, GLB or OBJ), the framing, the move and the look; you get stills to check first, then one MP4 per shot and a `scenes.json` for motion-video. A commercial film refuses a VRM whose own licence rules that out (exit 5). See `references/cinematic.md`. It has been run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
+
+**local-ai-art, changed:** `lora expand` describes the subject in every relight and pose. `lora add` now reads the prompt stored in a picture, and `expand` stops when a character, outfit or object has no words to go by (give them with `--prompt`). It used to ask for just "1girl", which drew a stranger.
 
 **local-ai-art, fixed:** `run` no longer crashes after a finished job when the workflow loads a video. It tried to copy the source clip as if it were a result.
 

@@ -23,6 +23,12 @@ def ns(**kw):
     return argparse.Namespace(**d)
 
 
+@pytest.fixture(autouse=True)
+def picks_need_no_words(monkeypatch):
+    """Most tests here use plain colour squares with no prompt; test_expand_words.py covers the refusal."""
+    monkeypatch.setattr(dataset, "_need_words", lambda *a: None)
+
+
 @pytest.fixture
 def cfg(tmp_path, monkeypatch):
     c = {"stack_dir": str(tmp_path / "stack"), "licenses_accepted": {}}

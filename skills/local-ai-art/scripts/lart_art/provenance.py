@@ -28,6 +28,29 @@ def read(path):
     return sorted({m.decode("utf-8", "replace").replace("\\\\", "\\") for p in parts for m in _QUOTED.findall(p)})
 
 
+def prompt(path):
+    """The positive prompt recorded in a picture ComfyUI saved, or None: the text behind its last sampler."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            wf = json.loads(im.info.get("prompt") or "null")
+    except (OSError, ValueError):
+        return None
+    if not isinstance(wf, dict):
+        return None
+    nodes = {k: (n.get("inputs") or {}) for k, n in wf.items() if isinstance(n, dict)}
+    starts = [n["positive"] for _, n in sorted(nodes.items(), key=lambda kv: (len(kv[0]), kv[0]))
+              if isinstance(n.get("positive"), list) and "seed" in n]
+    link, seen = (starts[-1] if starts else None), set()
+    while isinstance(link, list) and link and str(link[0]) in nodes and str(link[0]) not in seen:
+        seen.add(str(link[0]))
+        node = nodes[str(link[0])]
+        if isinstance(node.get("text"), str):
+            return node["text"].strip() or None
+        link = node.get("positive") or node.get("conditioning")
+    return None
+
+
 def in_workflow(wf):
     """The model file names an API-format workflow uses, with the carried ones (see carry)."""
     found = set()
