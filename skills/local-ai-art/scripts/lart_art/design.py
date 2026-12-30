@@ -137,7 +137,7 @@ def check(folder, pictures):
 
 
 def sheet(folder, picture, out, side=1000):
-    """One JPEG with the master on the left and `picture` on the right, each whole and then its upper middle enlarged
+    """One JPEG with every master side by side and `picture` on the right, each whole and then its upper middle enlarged
     (faces and trim are too small to judge in a whole figure), above the parts to answer for."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps
     d = load(folder)
@@ -151,29 +151,32 @@ def sheet(folder, picture, out, side=1000):
         cw, ch = min(w, part), min(h, part)
         top = im.crop(((w - cw) // 2, 0, (w + cw) // 2, ch))
         return [ImageOps.contain(x, (side, side), Image.LANCZOS) for x in (im, top)]
-    rows = [pair(os.path.join(folder, m["file"])) for m in d["masters"]]
-    new_ = pair(picture)
+    many = len(d["masters"]) > 1
+    cols = [(f"APPROVED {n}" if many else "APPROVED", pair(os.path.join(folder, m["file"])))
+            for n, m in enumerate(d["masters"], 1)] + [("NEW", pair(picture))]
     gap, head = 12, 34
-    left = max(i.width for r in rows for i in r)
-    right = max(i.width for i in new_)
-    tall = max(sum(i.height + gap for r in rows for i in r), sum(i.height + gap for i in new_))
+    wide = [max(i.width for i in pics) for _, pics in cols]
+    tall = max(sum(i.height + gap for i in pics) for _, pics in cols)
+    width = sum(wide) + gap * (len(cols) + 1)
     lines, line = [], ""
     for k, v in d["parts"].items():  # wrapped to the page: a cut-off description can't be judged
         for word in f"{k}: {v}".split():
-            if line and font.getlength(f"{line} {word}") > left + right + gap:
+            if line and font.getlength(f"{line} {word}") > width - 2 * gap:
                 lines.append(line)
                 line = "   "
             line = f"{line} {word}" if line else word
         lines.append(line)
         line = ""
-    page = Image.new("RGB", (left + right + 3 * gap, head + tall + 30 * len(lines) + gap), "white")
+    page = Image.new("RGB", (width, head + tall + 30 * len(lines) + gap), "white")
     draw = ImageDraw.Draw(page)
-    for x, title, pics in ((gap, "APPROVED", [i for r in rows for i in r]), (left + 2 * gap, "NEW", new_)):
+    x = gap
+    for (title, pics), w in zip(cols, wide):
         draw.text((x, 5), title, fill="black", font=font)
         y = head
         for i in pics:
             page.paste(i, (x, y))
             y += i.height + gap
+        x += w + gap
     for n, line in enumerate(lines):
         draw.text((gap, head + tall + 30 * n), line, fill="black", font=font)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
