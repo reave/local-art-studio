@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from lart_art import poses as poses_mod
+from lart_art import poses as poses_mod, provenance
 from lart_art.lora import light, registry, trainer
 
 KINDS = ("character", "style", "object", "outfit")
@@ -375,6 +375,7 @@ def add(cfg, name, images=(), source=None, from_manifest=None, ids=None, crop_fi
     items = load_items(cfg, name)
     added, warnings = [], []
     for path, prompt, mid in entries:
+        prompt = prompt or provenance.prompt(path)
         common = {"prompt": prompt or None, "manifest_id": mid, "subset": subset, "from": os.path.abspath(path)}
         if crop_figures:
             crops = [c for c in figures(path) if c.width * c.height >= MIN_CROP_AREA]
@@ -487,6 +488,20 @@ def _ids():
         seen.add(cand.casefold())
         return cand
     return make
+
+
+def _need_words(name, meta, sources, subject):
+    """Give the picks without a prompt the words in `subject`, else refuse: a job that only says "1girl" draws a
+    stranger (six relights of a silver-haired knight: two went blonde and every armor was redrawn)."""
+    bare = [i for i in sources if not strip_views(i.get("prompt"))]
+    if not bare or meta.get("kind") == "style":
+        return
+    if not strip_views(subject):
+        raise DatasetError(f"no words say what {', '.join(i['file'] for i in bare)} looks like, so new pictures would "
+                           f"drift. Describe the design: lora expand {name} --prompt \"hair, eyes, outfit, colors, "
+                           "weapon\" ... (kept for later runs)")
+    for i in bare:
+        i["prompt"] = strip_views(subject)
 
 
 def _subject(item, meta):
@@ -913,6 +928,9 @@ def expand(cfg, name, zoom=0, lighting=0, poses=0, pose_sheet=None, headings=Non
                and (ds / i["file"]).is_file()]
     if (zoom or lighting or poses) and not sources:
         raise DatasetError(f"'{name}' has no kept picks to expand from: lora add {name} IMAGE... first")
+    if lighting or poses:
+        _need_words(name, meta, sources, subject)
+        save_items(cfg, name, items)
     warnings, new_items = [], []
     if zoom:
         made, notes = _zoom(ds, sources, zoom)

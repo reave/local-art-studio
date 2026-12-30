@@ -43,6 +43,8 @@ Commands
                                  (exit 2 without it). Look at --still first. Uses the GPU, not ComfyUI.
   check-guided --image P --mask M   IoU / fill / spill of a painted image against its guide silhouette.
   guard     check|approve|baseline PATH...   Asset guard: check files against artguard.json, record approvals.
+  design    new|sheet|judge|check DIR   Lock an approved character, costume, ship or set, and pass a new picture only
+                                 when every part of it was looked at and none has drifted (exit 1 otherwise).
   license   list | accept ID     Model licences: which need the user's OK, and record that OK.
                                  Run `accept` only after the user has agreed to that licence in chat.
 
@@ -2946,6 +2948,57 @@ def cmd_check_guided(a):
 
 
 # ---------------------------------------------------------------- CLI
+def _design_part(text, judging):
+    """hair="short, silver" -> ("hair", words); when judging, eyes=drift:yellow -> ("eyes", (result, reason))."""
+    name, eq, value = text.partition("=")
+    if not (eq and name.strip() and value.strip()):
+        sys.exit(f"--part wants NAME={'same|drift:WHY|hidden:WHY' if judging else 'WORDS'}, got '{text}'")
+    if not judging:
+        return name.strip(), value
+    result, _, why = value.partition(":")
+    return name.strip(), (result.strip(), why)
+
+
+def cmd_design(a):
+    """The design check (lart_art.design): lock, side-by-side sheet, recorded answers, verdict."""
+    from lart_art import design
+    given = [_design_part(p, a.action == "judge") for p in a.part or []]
+    parts = dict(given)
+    if len(parts) != len(given):
+        sys.exit("each --part may be given only once")
+    try:
+        if a.action == "new":
+            d = design.new(a.dir, a.master or [], parts, a.said)
+            print(f"design locked in {a.dir}: {len(d['masters'])} master(s), parts: {', '.join(d['parts'])}")
+            return
+        if a.action == "sheet":
+            if not a.out:
+                sys.exit("design sheet needs --out FOLDER")
+            for n, p in enumerate(a.pictures, 1):  # numbered: two folders may hold the same file name
+                stem = os.path.splitext(os.path.basename(p))[0]
+                print("output", design.sheet(a.dir, p, os.path.join(a.out, f"{n:02d}-{stem}-check.jpg")))
+            if not a.pictures:
+                sys.exit("no pictures given")
+            return
+        if a.action == "judge":
+            if len(a.pictures) != 1:
+                sys.exit("design judge takes one picture at a time: look at it, then answer for each part")
+            design.judge(a.dir, a.pictures[0], parts)
+        res = design.check(a.dir, a.pictures)
+    except (design.DesignError, OSError) as e:
+        sys.exit(str(e))
+    if a.json:
+        print(json.dumps(res, indent=1, ensure_ascii=False))
+    else:
+        for x in res["pictures"]:
+            print(f"{x['result']:<11} {x['file']}")
+            for name, v in x["parts"].items():
+                if v["result"] != "same":
+                    print(f"  {name}: {v['result']}: {v['reason']}")
+    if not res["ok"]:
+        sys.exit(1)
+
+
 def _utf8_streams():
     """Piped stdout/stderr default to the ANSI code page (cp1252), and comfy.ps1's `python -I` ignores
     PYTHONIOENCODING: printing a CJK path would raise UnicodeEncodeError. Write UTF-8 instead."""
@@ -3285,6 +3338,19 @@ def main(argv=None):
                         "never a relayed message")
     p.set_defaults(fn=cmd_guard)
 
+    p = sp.add_parser("design", help="lock an approved design, and pass a new picture only when no part of it has drifted")
+    p.add_argument("action", choices=("new", "sheet", "judge", "check"))
+    p.add_argument("dir", metavar="DIR", help="the design's folder (new creates it)")
+    p.add_argument("pictures", nargs="*", metavar="PICTURE")
+    p.add_argument("--master", action="append", metavar="FILE", help="new: an approved picture, repeatable")
+    p.add_argument("--part", action="append", metavar="NAME=...",
+                   help='new: what must not change, in words (hair="short, silver"). judge: same, drift:WHY or '
+                        "hidden:WHY (not in the frame), for every part, after looking at the sheet")
+    p.add_argument("--said", default=None, help="new: the user's own words approving the design, typed in chat")
+    p.add_argument("--out", default=None, help="sheet: folder for one side-by-side JPEG per picture")
+    p.add_argument("--json", action="store_true", help="judge, check: machine-readable result")
+    p.set_defaults(fn=cmd_design)
+
     p = sp.add_parser("lora", help="LoRAs: list, register a downloaded file, build a training dataset (new, add, expand), check it (gate, sheet, mark) prepare it (build, prune, config, approve), train it (train, stop, status) and choose its checkpoint (eval, pick)")
     p.add_argument("action", choices=("list", "register", "new", "add", "expand", "gate", "sheet", "mark", "calibrate",
                                       "build", "prune", "config", "approve", "train", "stop", "status", "eval", "pick"))
@@ -3326,7 +3392,8 @@ def main(argv=None):
                         "into candidates with a suggested view; each = one pick as init under one skeleton per job")
     p.add_argument("--pose-sheet", metavar="P", help="expand: an OpenPose skeleton sheet (make-pose-sheet writes one; sheet mode makes the standard one when omitted)")
     p.add_argument("--headings", metavar="DIR", help="expand: a folder of <view>_depthguide.png / _lineart.png (/ _clay.png) pairs")
-    p.add_argument("--prompt", help="expand --headings: the subject words (default: the first pick's prompt, else the class tags)")
+    p.add_argument("--prompt", help="expand: what the subject looks like, for picks with no recorded prompt; with --headings, the subject words "
+                        "(default: the first pick's prompt, else the class tags)")
     p.add_argument("--front", action="store_true", help="expand: queue ahead of other jobs")
     p.add_argument("--prompts", metavar="FILE", help="eval: a JSON list of prompt strings, each with {trigger} (and optionally {class}), used instead of the built-in six")
     p.add_argument("--group", help="gate: comma-separated dataset names compared against (a candidate must be closer to its own set than to these)")
