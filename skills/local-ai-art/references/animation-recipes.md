@@ -65,7 +65,7 @@ A video model redraws the whole frame, so stained glass, carving and signs chang
 - **Match the light.** Paint the set with light from the same side as on the character, or she looks pasted on. `--wrap` (0.35) lets some of the set's light fall on her edges.
 - **Place the set** with `--zoom` and `--at "X,Y"` (PowerShell needs the quotes), so the window or door isn't hidden behind her.
 - **Leave room around the figure** in her picture. A lance or hat cut by the picture's edge ends in mid-air; `layer-start` warns about it.
-- **Green or teal on her outline is toned down** within 4 pixels of the edge, so avoid green trim there.
+- **Avoid green or teal trim on her outline.** Within 4 pixels of the edge it's toned down as leftover screen light.
 - **No green on the character,** and nothing see-through: the keyer takes both away.
 - **The camera stays still.** For a moving camera, use `render-shots` (`references/cinematic.md`).
 - For sets, Z-Image painted crisper carved stone than NoobAI in the same test, and a 2x `repaint` softened it.

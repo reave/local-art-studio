@@ -84,7 +84,8 @@ def key(frame, green):
     own = (f - (1 - k) * green) / np.maximum(k, 0.15)
     own = np.clip(np.minimum(own, f.max(axis=2, keepdims=True)), 0, 255)
     low, high = np.minimum(own[..., 0], own[..., 2]), np.maximum(own[..., 0], own[..., 2])
-    own[..., 1] = np.clip(own[..., 1], low, high)
+    # Raise green only where the screen showed through: skin, lilac hair and plum cloth have little green of their own.
+    own[..., 1] = np.where(a > 0.97, np.minimum(own[..., 1], high), np.clip(own[..., 1], low, high))
     dist, idx = ndimage.distance_transform_edt(~solid, return_indices=True)
     near = own[idx[0], idx[1]]
     # A strand far from any solid pixel keeps its own brightness. A see-through one takes its hue from the figure:
@@ -92,10 +93,20 @@ def key(frame, green):
     grey = np.clip((own.mean(axis=2) + 1) / (near.mean(axis=2) + 1), 0.4, 1.6)[..., None]
     strand = np.where(k > 0.97, own, np.clip(near * grey, 0, 255))
     thin = np.clip((dist - 4) / 4, 0, 1)[..., None]
-    colour = np.where(solid[..., None], own, near * (1 - thin) + strand * thin)
-    # Near the outline, hold green down to the average of red and blue, or leftover screen light reads as teal or olive.
+    near = near * (1 - thin) + strand * thin
+    # A strip too narrow to have an inside keeps its own colour, or it breaks into streaks. Wider parts don't: their
+    # outermost pixels read as opaque but still hold some screen colour.
+    wide = ndimage.binary_dilation(ndimage.binary_erosion(a > 0.85, iterations=3), iterations=5)
+    keep = np.clip((k - 0.85) / 0.1, 0, 1) * ~wide[..., None]
+    colour = np.where(solid[..., None], own, near * (1 - keep) + own * keep)
+    # Near the outline, green above the average of red and blue is held to what the figure has further in, or leftover
+    # screen light reads as teal or olive. Blonde hair and gold keep theirs.
     edge = ndimage.binary_dilation(a < 0.97, iterations=4)
-    held = np.minimum(colour[..., 1], (colour[..., 0] + colour[..., 2]) / 2 + 4)
+    deep = ndimage.binary_erosion(solid, iterations=4)
+    inside = ndimage.gaussian_filter(deep.astype(np.float32), 8)
+    extra = (own[..., 1] - (own[..., 0] + own[..., 2]) / 2) * deep
+    extra = ndimage.gaussian_filter(extra, 8) / np.maximum(inside, 1e-4)
+    held = np.minimum(colour[..., 1], (colour[..., 0] + colour[..., 2]) / 2 + np.maximum(extra, 0) + 4)
     colour = np.dstack([colour[..., 0], np.where(edge, held, colour[..., 1]), colour[..., 2]])
     # Pull the outline in by half a pixel next to solid parts, where it looks stair-stepped, but not on loose hair.
     pull = 0.5 * (1 - np.clip((dist - 2) / 2, 0, 1)) * ~solid

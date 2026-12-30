@@ -9,13 +9,13 @@ from lart_art import layers, provenance
 H, W = 96, 160
 
 
-def clip_frames(n=5):
-    """A soft-edged grey-blue figure that slides over flat green."""
+def clip_frames(n=5, body=(90, 90, 130)):
+    """A soft-edged figure, grey-blue by default, that slides over flat green."""
     yy, xx = np.mgrid[:H, :W]
     out = []
     for i in range(n):
         a = np.clip((26 - np.hypot(xx - 60 - 4 * i, yy - 50)) / 2 + 0.5, 0, 1)[..., None]
-        out.append((np.array([90, 90, 130]) * a + np.array([0, 255, 0]) * (1 - a)).round().astype(np.uint8))
+        out.append((np.array(body) * a + np.array([0, 255, 0]) * (1 - a)).round().astype(np.uint8))
     return out
 
 
@@ -71,6 +71,21 @@ def test_teal_and_olive_light_on_the_outline_is_removed_but_not_inside():
     for x in (x0, x0 + 1, x1 - 1, x1):
         assert c[y, x, 1] <= (c[y, x, 0] + c[y, x, 2]) / 2 + 4.01
     assert tuple(c[y, mid].astype(int)) == (60, 120, 120)
+
+
+@pytest.mark.parametrize("body", [(150, 90, 160), (240, 205, 120), (250, 215, 205), (120, 60, 90)])
+def test_plum_blonde_and_skin_keep_their_colour_up_to_the_edge(body):
+    a, c = layers.key(clip_frames(1, body)[0], np.array([0, 255, 0], np.float32))
+    assert (a > 0.97).sum() > 1500
+    assert abs(c[a > 0.5] - body).max() <= 6
+
+
+def test_a_narrow_strip_keeps_its_own_colour():
+    f = clip_frames(1)[0]
+    f[70:73, 60:130] = (120, 40, 60)  # 3 px of dark red cloth: its middle row is the only solid part
+    f[71, 100:110] = (60, 20, 90)
+    _, c = layers.key(f, np.array([0, 255, 0], np.float32))
+    assert abs(c[70, 95:115] - (120, 40, 60)).max() <= 3
 
 
 def test_the_set_can_be_moved_and_enlarged():
