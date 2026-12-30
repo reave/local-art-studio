@@ -29,7 +29,7 @@ TaleSpire has no folder: see below.
 
 The scene export targets Foundry VTT 14 (`_stats.coreVersion` 14.370). In v14 the background image belongs to a level, so the scene JSON puts it in `levels[0].background.src`, and walls and lights carry that level's id.
 
-1. In Foundry, create an empty scene (Scenes tab, Create Scene).
+1. In Foundry, create an empty scene (Scenes tab, Create Scene) and close the settings window that opens.
 2. Right-click it in the Scenes sidebar, **Import Data**, and pick `<name>.foundry-scene.json`.
 3. Upload the map image into Foundry's Data folder (for example `worlds/<world>/maps/`). The export writes it next to the scene file with the map's name and its own extension (`<name>.png`, or `<name>-<level id>.png` on a multi-level layout), and the scene's background path is just that file name, which Foundry resolves from the Data root. So either upload the image to the Data root, or edit the level's background path (in v14 the background image belongs to the level, not the scene) to where you uploaded it. A scene with the right grid but no picture has the wrong background path.
 4. Check the grid: the scene carries the grid type, `px` as the grid size, 5 ft per cell, and padding 0, so walls and lights sit in image pixels with no offset.
@@ -39,7 +39,8 @@ The scene export targets Foundry VTT 14 (`_stats.coreVersion` 14.370). In v14 th
 - **Minimum grid size is 20 px.** v14's `CONST.GRID_MIN_SIZE` is 20, and a smaller `px` fails the `foundry` target. An older Foundry help article names 50 px; if the user's Foundry complains, use a larger `px`.
 - **Several levels: one scene per level.** `foundry` writes one scene file per level with a painted map (`<name>-l0.foundry-scene.json`, `<name>-l1...`), each with its own image. Import each as its own scene. Foundry v14 can hold several levels in one scene, but the export does not build that; linking the floors (a journal note, a stairs tile, or a module) is up to the user and not covered here. The `stairs` region in a generated building's layout says where the stairs are. The `roof` level is skipped unless asked for (see below).
 - **Alternative route (UVTT).** The free `dd-import` module ("Universal Battlemap Importer") reads the `.dd2vtt`. It reads `line_of_sight` and portals but ignores `objects_line_of_sight` in a single-file import, so terrain walls are lost, and the grid type is not carried, so set the hex type by hand. Prefer the scene JSON unless the user already works with dd-import.
-- A live import into Foundry has not been tried by this project; if something looks wrong, check the level's background path first, then the tiles' image paths.
+- **After importing:** right-click the scene and choose **Activate**, or players aren't taken to it. A new world starts paused, and players can't move until the Gamemaster unpauses. As Gamemaster, a roof fades only while the token under it is selected.
+- **Tested** by a real import into Foundry 14.371 (2026-12-29, one single-level square map with guide colours): walls, doors, a secret door, lights, sight, a fading roof and a looping transparent clip all worked. Hex and multi-level maps have not been imported. If the picture is missing, check the background path first (the scene's **Basics** tab, **Initial Level > Background Image**), then the tiles' image paths.
 
 ## Roll20
 
