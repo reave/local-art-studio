@@ -59,6 +59,20 @@ def test_the_outline_is_soft_and_a_see_through_strand_takes_the_figures_hue():
     assert c[2] > c[1] * 1.2 and abs(c[0] - c[1]) < 3  # the body's grey-blue, 90 90 130
 
 
+def test_teal_and_olive_light_on_the_outline_is_removed_but_not_inside():
+    f = clip_frames(1)[0]
+    ys, xs = np.nonzero((f == (90, 90, 130)).all(axis=2))
+    y, x0, x1 = 50, xs[ys == 50].min(), xs[ys == 50].max()
+    f[y, x0:x0 + 2] = (60, 120, 120)
+    f[y, x1 - 1:x1 + 1] = (120, 120, 60)
+    mid = (x0 + x1) // 2
+    f[y, mid] = (60, 120, 120)
+    _, c = layers.key(f, np.array([0, 255, 0], np.float32))
+    for x in (x0, x0 + 1, x1 - 1, x1):
+        assert c[y, x, 1] <= (c[y, x, 0] + c[y, x, 2]) / 2 + 4.01
+    assert tuple(c[y, mid].astype(int)) == (60, 120, 120)
+
+
 def test_the_set_can_be_moved_and_enlarged():
     wide = np.zeros((40, 160, 3), np.uint8)
     wide[:, 80:] = 200

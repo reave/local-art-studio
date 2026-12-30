@@ -63,8 +63,9 @@ A video model redraws the whole frame, so stained glass, carving and signs chang
 - **What it fixes and what it doesn't.** In one test shot the set's drift fell from 4.28 to 0.01 (0-255). The face held no better than before: the video model still opened her mouth and spoiled one blink. Look at the face in every take, and re-seed a bad one.
 - **Start with the mouth closed.** A mouth that is slightly open in the start picture tends to open further, whatever the prompt says.
 - **Match the light.** Paint the set with light from the same side as on the character, or she looks pasted on. `--wrap` (0.35) lets some of the set's light fall on her edges.
-- **Place the set** with `--zoom` and `--at X,Y`, so the window or door isn't hidden behind her.
+- **Place the set** with `--zoom` and `--at "X,Y"` (PowerShell needs the quotes), so the window or door isn't hidden behind her.
 - **Leave room around the figure** in her picture. A lance or hat cut by the picture's edge ends in mid-air; `layer-start` warns about it.
+- **Green or teal on her outline is toned down** within 4 pixels of the edge, so avoid green trim there.
 - **No green on the character,** and nothing see-through: the keyer takes both away.
 - **The camera stays still.** For a moving camera, use `render-shots` (`references/cinematic.md`).
 - For sets, Z-Image painted crisper carved stone than NoobAI in the same test, and a 2x `repaint` softened it.

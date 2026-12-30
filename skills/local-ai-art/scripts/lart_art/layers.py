@@ -93,6 +93,10 @@ def key(frame, green):
     strand = np.where(k > 0.97, own, np.clip(near * grey, 0, 255))
     thin = np.clip((dist - 4) / 4, 0, 1)[..., None]
     colour = np.where(solid[..., None], own, near * (1 - thin) + strand * thin)
+    # Near the outline, hold green down to the average of red and blue, or leftover screen light reads as teal or olive.
+    edge = ndimage.binary_dilation(a < 0.97, iterations=4)
+    held = np.minimum(colour[..., 1], (colour[..., 0] + colour[..., 2]) / 2 + 4)
+    colour = np.dstack([colour[..., 0], np.where(edge, held, colour[..., 1]), colour[..., 2]])
     # Pull the outline in by half a pixel next to solid parts, where it looks stair-stepped, but not on loose hair.
     pull = 0.5 * (1 - np.clip((dist - 2) / 2, 0, 1)) * ~solid
     return (1 - pull) * a + pull * ndimage.minimum_filter(a, 3), colour
