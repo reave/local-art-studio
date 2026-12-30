@@ -49,6 +49,33 @@ def test_thin_hair_stays_and_specks_go():
     assert strand[2] > 112 and strand[1] <= max(strand[0], strand[2])
 
 
+def test_the_outline_is_soft_and_a_see_through_strand_takes_the_figures_hue():
+    f = clip_frames(1)[0]
+    f[48:50, 86:120] = (50, 165, 60)  # half green, with a dark strand's teal-olive cast
+    a, colour = layers.key(f, np.array([0, 255, 0], np.float32))
+    row = a[50, 80:92]
+    assert ((row > 0.05) & (row < 0.95)).sum() >= 2 and a[48, 100] > 0.2
+    c = colour[48, 100]
+    assert c[2] > c[1] * 1.2 and abs(c[0] - c[1]) < 3  # the body's grey-blue, 90 90 130
+
+
+def test_the_set_can_be_moved_and_enlarged():
+    wide = np.zeros((40, 160, 3), np.uint8)
+    wide[:, 80:] = 200
+    assert layers.cover(wide, (40, 40), at=(0, 0.5)).max() == 0
+    assert layers.cover(wide, (40, 40), at=(1, 0.5)).min() == 200
+    assert layers.cover(wide, (160, 40), zoom=2, at=(1, 0))[:, 10:].min() == 200
+
+
+def test_layer_start_warns_about_a_figure_cut_by_its_picture(tmp_path, capsys):
+    fig = np.zeros((200, 100, 4), np.uint8)
+    fig[:, 40:60] = (200, 40, 40, 255)
+    Image.fromarray(fig).save(tmp_path / "f.png")
+    comfy.cmd_layer_start(comfy.argparse.Namespace(image=str(tmp_path / "f.png"), out=str(tmp_path / "s.png"),
+                                                   size="160x96", fill=0.9))
+    assert "runs off the top of f.png" in capsys.readouterr().err
+
+
 def test_the_green_may_be_off_and_noisy():
     rng = np.random.default_rng(3)
     f = np.where(clip_frames(1)[0] == [0, 255, 0], [30, 215, 45], clip_frames(1)[0]).astype(int)

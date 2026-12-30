@@ -15,13 +15,14 @@ class LayerError(ValueError):
     pass
 
 
-def cover(rgb, size):
-    """`rgb` scaled and centre-cropped to fill `size` (width, height)."""
+def cover(rgb, size, zoom=1.0, at=(0.5, 0.5)):
+    """`rgb` scaled to fill `size` (width, height), `zoom` times larger, and cropped. `at` says which part to keep:
+    0,0 is the top left, 0.5,0.5 the middle, 1,1 the bottom right."""
     w, h = size
     im = Image.fromarray(np.asarray(rgb))
-    k = max(w / im.width, h / im.height)
+    k = max(w / im.width, h / im.height) * zoom
     im = im.resize((max(w, round(im.width * k)), max(h, round(im.height * k))), Image.LANCZOS)
-    x, y = (im.width - w) // 2, (im.height - h) // 2
+    x, y = round((im.width - w) * at[0]), round((im.height - h) * at[1])
     return np.array(im.crop((x, y, x + w, y + h)))
 
 
@@ -45,6 +46,12 @@ def start_picture(rgba, size, fill=0.9):
     x = (w - tw) // 2
     out[h - th:, x:x + tw] = fig
     return alpha.flatten_on(out, GREEN)
+
+
+def cut_off(rgba):
+    """The sides of the picture the figure runs off, other than the bottom: its cut would show in the shot."""
+    a = np.asarray(rgba)[..., 3] > 128
+    return [side for side, edge in (("top", a[0]), ("left", a[:, 0]), ("right", a[:, -1])) if edge.any()]
 
 
 def green_of(frame):
@@ -80,17 +87,24 @@ def key(frame, green):
     own[..., 1] = np.clip(own[..., 1], low, high)
     dist, idx = ndimage.distance_transform_edt(~solid, return_indices=True)
     near = own[idx[0], idx[1]]
-    thin = np.clip((dist - 4) / 4, 0, 1)[..., None]  # a strand far from any solid pixel keeps its own colour
-    return a, np.where(solid[..., None], own, near * (1 - thin) + own * thin)
+    # A strand far from any solid pixel keeps its own brightness. A see-through one takes its hue from the figure:
+    # what is left of the green there would show as teal or olive specks.
+    grey = np.clip((own.mean(axis=2) + 1) / (near.mean(axis=2) + 1), 0.4, 1.6)[..., None]
+    strand = np.where(k > 0.97, own, np.clip(near * grey, 0, 255))
+    thin = np.clip((dist - 4) / 4, 0, 1)[..., None]
+    colour = np.where(solid[..., None], own, near * (1 - thin) + strand * thin)
+    # Pull the outline in by half a pixel next to solid parts, where it looks stair-stepped, but not on loose hair.
+    pull = 0.5 * (1 - np.clip((dist - 2) / 2, 0, 1)) * ~solid
+    return (1 - pull) * a + pull * ndimage.minimum_filter(a, 3), colour
 
 
-def compose(frames, plate, blur=0.0, wrap=0.35):
+def compose(frames, plate, blur=0.0, wrap=0.35, zoom=1.0, at=(0.5, 0.5)):
     """Yield each green-screen frame over the same `plate`. The set is resized and blurred once, so its pixels are
     identical in every frame. `wrap` lets that much of the set's light spill onto the figure's edge. LayerError for a
     frame without a figure or a clip that isn't on green."""
     h, w = frames[0].shape[:2]
     green = green_of(frames[0])
-    bg = cover(plate, (w, h))
+    bg = cover(plate, (w, h), zoom, at)
     if blur > 0:
         bg = np.array(Image.fromarray(bg).filter(ImageFilter.GaussianBlur(blur)))
     under = bg.astype(np.float32)

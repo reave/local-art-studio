@@ -2254,6 +2254,11 @@ def cmd_layer_start(a):
         out = layers.start_picture(rgba, size, a.fill)
     except layers.LayerError as e:
         sys.exit(f"{a.image}: {e}")
+    cut = layers.cut_off(rgba)
+    if cut:
+        print(f"WARNING: the figure runs off the {' and '.join(cut)} of {os.path.basename(a.image)}; that cut will show. "
+              "Use a picture with room around the figure, or crop the start picture so the cut sits on its edge",
+              file=sys.stderr)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     Image.fromarray(out).save(a.out, **provenance.save_args(provenance.read(a.image), a.out))
     print("output", a.out)
@@ -2274,6 +2279,14 @@ def cmd_layer_shot(a):
         sys.exit("--blur must be between 0 and 50")
     if not 0 <= a.wrap <= 1:
         sys.exit("--wrap must be between 0 and 1")
+    if not 1 <= a.zoom <= 4:
+        sys.exit("--zoom must be between 1 and 4")
+    try:
+        at = tuple(float(v) for v in a.at.split(","))
+    except ValueError:
+        at = ()
+    if len(at) != 2 or not all(0 <= v <= 1 for v in at):
+        sys.exit(f"--at wants two numbers from 0 to 1, such as 0.2,0.5, got '{a.at}'")
     frames = _clip_frames(a.clip)
     if not frames:
         sys.exit(f"{a.clip} has no frames")
@@ -2282,7 +2295,7 @@ def cmd_layer_shot(a):
     with Image.open(a.set) as im:
         plate = np.array(im.convert("RGB"))
     try:
-        out = list(layers.compose(frames, plate, a.blur, a.wrap))
+        out = list(layers.compose(frames, plate, a.blur, a.wrap, a.zoom, at))
     except layers.LayerError as e:
         sys.exit(f"{a.clip}: {e}")
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
@@ -3067,6 +3080,9 @@ def main(argv=None):
     p.add_argument("--set", required=True, help="the still painting of the set; it fills the frame")
     p.add_argument("--out", required=True, help="the .mp4 to write")
     p.add_argument("--blur", type=float, default=0.0, help="soften the set by this many pixels (default 0)")
+    p.add_argument("--zoom", type=float, default=1.0, help="enlarge the set, 1 to 4 (default 1)")
+    p.add_argument("--at", default="0.5,0.5", metavar="X,Y",
+                   help="which part of an enlarged or wider set to show: 0,0 top left, 1,1 bottom right (default 0.5,0.5)")
     p.add_argument("--wrap", type=float, default=0.35, help="how much of the set's light falls on the figure's edges, 0-1 (default 0.35)")
     p.set_defaults(fn=cmd_layer_shot)
 
