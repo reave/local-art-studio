@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 import comfy
 from lart_art import design
@@ -64,13 +64,36 @@ def test_the_sheet_enlarges_every_shape_and_wraps_long_words(tmp_path, size):
     marked = Image.new("RGB", size, "white")
     marked.paste("red", (size[0] // 2 - 50, 20, size[0] // 2 + 50, 120))
     marked.save(tmp_path / "n.png")
-    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), out)).convert("RGB")
-    rows = [sum(1 for x in range(page.width) if page.getpixel((x, y))[0] > 200 > 2 * page.getpixel((x, y))[1])
-            for y in range(0, page.height, 7)]
-    widths = {w for w in rows if w > 20}
-    assert max(widths) > 1.3 * min(widths)
-    edge = page.crop((page.width - 8, page.height - 60, page.width, page.height)).convert("L")
+    pages = [Image.open(x).convert("RGB") for x in design.sheet(d, str(tmp_path / "n.png"), out)]
+    assert _red_width(pages[1]) > 1.3 * _red_width(pages[0])
+    edge = pages[0].crop((pages[0].width - 8, pages[0].height - 60, pages[0].width, pages[0].height)).convert("L")
     assert edge.getextrema()[0] > 200
+
+
+def _red_width(page):
+    box = page.split()[1].point(lambda v: 255 if v < 100 else 0).crop((page.width // 2, 40, page.width, page.height))
+    red = page.crop((page.width // 2, 40, page.width, page.height)).split()[0].point(lambda v: 255 if v > 200 else 0)
+    box = ImageChops.multiply(box, red).getbbox()
+    return box[2] - box[0] if box else 0
+
+
+def test_a_small_figure_is_enlarged_and_its_feet_are_shown(tmp_path):
+    """The close-up used to show the upper middle of the picture: mostly background, and never her boots."""
+    d = str(tmp_path / "k")
+    design.new(d, [picture(tmp_path / "m.png", size=(832, 1216))], {"boots": "red"}, "yes")
+    im = Image.new("RGB", (832, 1216), (200, 200, 200))
+    im.paste("navy", (600, 500, 700, 900))
+    im.paste("red", (600, 860, 700, 900))
+    im.save(tmp_path / "n.png")
+    whole, upper, lower = (Image.open(x).convert("RGB") for x in design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg")))
+    assert _red_width(upper) == 0
+    assert _red_width(lower) > 3 * _red_width(whole)
+
+
+def test_a_busy_background_keeps_the_whole_picture():
+    im = Image.new("RGB", (400, 600), "white")
+    im.paste("black", (0, 0, 200, 600))
+    assert design._subject(im) == (0, 0, 400, 600)
 
 
 def test_every_master_stands_beside_the_new_picture(tmp_path):
@@ -81,7 +104,7 @@ def test_every_master_stands_beside_the_new_picture(tmp_path):
         Image.new("RGB", (600, 900), c).save(path)
     Image.new("RGB", (600, 900), "green").save(tmp_path / "n.png")
     design.new(d, masters, {"cape": "navy"}, "yes")
-    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg"))).convert("RGB")
+    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), str(tmp_path / "s.jpg"))[0]).convert("RGB")
     y, third = 200, page.width // 3
     seen = [page.getpixel((third * n + third // 2, y)) for n in range(3)]
     assert [max(range(3), key=px.__getitem__) for px in seen] == [0, 2, 1]  # red, blue, green
@@ -135,7 +158,8 @@ def test_the_commands(tmp_path, monkeypatch, capsys):
     d, m, n = str(tmp_path / "k"), picture(tmp_path / "m.png"), picture(tmp_path / "n.png", (1, 1, 1))
     comfy.main(["design", "new", d, "--master", m, "--part", "hair=short, silver", "--part", "eyes=blue", "--said", "yes"])
     comfy.main(["design", "sheet", d, n, "--out", str(tmp_path / "s")])
-    assert (tmp_path / "s" / "01-n-check.jpg").is_file()
+    assert sorted(x.name for x in (tmp_path / "s").iterdir()) == [
+        "01-n-check-lower.jpg", "01-n-check-upper.jpg", "01-n-check.jpg"]
     with pytest.raises(SystemExit) as e:
         comfy.main(["design", "check", d, n])
     assert e.value.code == 1

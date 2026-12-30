@@ -3122,7 +3122,8 @@ def cmd_design(a):
                 sys.exit("design sheet needs --out FOLDER")
             for n, p in enumerate(a.pictures, 1):  # numbered: two folders may hold the same file name
                 stem = os.path.splitext(os.path.basename(p))[0]
-                print("output", design.sheet(a.dir, p, os.path.join(a.out, f"{n:02d}-{stem}-check.jpg")))
+                for path in design.sheet(a.dir, p, os.path.join(a.out, f"{n:02d}-{stem}-check.jpg")):
+                    print("output", path)
             if not a.pictures:
                 sys.exit("no pictures given")
             return
@@ -3546,7 +3547,7 @@ def main(argv=None):
                    help='new: what must not change, in words (hair="short, silver"). judge: same, drift:WHY, '
                         "hidden:WHY (not in the frame) or unsure:WHY (the user must look), for every part, after looking at the sheet")
     p.add_argument("--said", default=None, help="new: the user's own words approving the design, typed in chat or the option they chose on a card")
-    p.add_argument("--out", default=None, help="sheet: folder for one side-by-side JPEG per picture")
+    p.add_argument("--out", default=None, help="sheet: folder for three side-by-side JPEGs per picture (whole, upper part, lower part)")
     p.add_argument("--json", action="store_true", help="judge, check: machine-readable result")
     p.set_defaults(fn=cmd_design)
 

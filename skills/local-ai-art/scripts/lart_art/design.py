@@ -136,49 +136,76 @@ def check(folder, pictures):
             "needs_eyes": [x["file"] for x in out if x["result"] == NEEDS_EYES], "pictures": out}
 
 
+def _subject(im):
+    """The box around the subject on a plain background, or the whole picture when the background isn't plain."""
+    from PIL import Image, ImageChops, ImageFilter
+    w, h = im.size
+    n = max(1, min(w, h) // 40)
+    spots = [im.crop(b).resize((1, 1), Image.BOX).getpixel((0, 0))
+             for b in ((0, 0, n, n), (w - n, 0, w, n), (0, h - n, n, h), (w - n, h - n, w, h))]
+    if max(max(c) - min(c) for c in zip(*spots)) > 30:
+        return 0, 0, w, h
+    plain = tuple(sum(c) // 4 for c in zip(*spots))
+    r, g, b = ImageChops.difference(im, Image.new("RGB", im.size, plain)).split()
+    far = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 24 else 0)
+    box = far.filter(ImageFilter.MedianFilter(3)).getbbox()
+    if box is None:
+        return 0, 0, w, h
+    pad = max(w, h) // 50
+    return max(0, box[0] - pad), max(0, box[1] - pad), min(w, box[2] + pad), min(h, box[3] + pad)
+
+
 def sheet(folder, picture, out, side=1000):
-    """One JPEG with every master side by side and `picture` on the right, each whole and then its upper middle enlarged
-    (faces and trim are too small to judge in a whole figure), above the parts to answer for."""
+    """Three JPEGs with every master side by side and `picture` on the right: whole (`out`, with the parts to answer
+    for), then the upper and the lower part of the subject enlarged (OUT-upper, OUT-lower), because faces, boots and
+    trim are too small to judge in a whole figure. Separate files, so a viewer doesn't shrink them. Returns the paths."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps
     d = load(folder)
     font = ImageFont.load_default(22)
 
-    def pair(path):
+    def views(path):
         with Image.open(path) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
-        w, h = im.size
-        part = max(1, round(max(w, h) * 0.6))  # of the long side, so every shape gets bigger
-        cw, ch = min(w, part), min(h, part)
-        top = im.crop(((w - cw) // 2, 0, (w + cw) // 2, ch))
-        return [ImageOps.contain(x, (side, side), Image.LANCZOS) for x in (im, top)]
+        x0, y0, x1, y1 = _subject(im)
+        part = max(1, round(max(x1 - x0, y1 - y0) * 0.6))  # of the long side, so every shape gets bigger
+        cw, ch = min(x1 - x0, part), min(y1 - y0, part)
+        cx = x0 + (x1 - x0 - cw) // 2
+        crops = [im, im.crop((cx, y0, cx + cw, y0 + ch)), im.crop((cx, y1 - ch, cx + cw, y1))]
+        return [ImageOps.contain(c, (side, side), Image.LANCZOS) for c in crops]
     many = len(d["masters"]) > 1
-    cols = [(f"APPROVED {n}" if many else "APPROVED", pair(os.path.join(folder, m["file"])))
-            for n, m in enumerate(d["masters"], 1)] + [("NEW", pair(picture))]
+    cols = [(f"APPROVED {n}" if many else "APPROVED", views(os.path.join(folder, m["file"])))
+            for n, m in enumerate(d["masters"], 1)] + [("NEW", views(picture))]
     gap, head = 12, 34
-    wide = [max(i.width for i in pics) for _, pics in cols]
-    tall = max(sum(i.height + gap for i in pics) for _, pics in cols)
-    width = sum(wide) + gap * (len(cols) + 1)
-    lines, line = [], ""
-    for k, v in d["parts"].items():  # wrapped to the page: a cut-off description can't be judged
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    stem, ext = os.path.splitext(out)
+    paths = [out, f"{stem}-upper{ext}", f"{stem}-lower{ext}"]
+    for k, path in enumerate(paths):
+        pics = [(title, v[k]) for title, v in cols]
+        width = sum(i.width for _, i in pics) + gap * (len(pics) + 1)
+        tall = max(i.height for _, i in pics) + gap
+        lines = _wrapped(d["parts"], font, width - 2 * gap) if k == 0 else []
+        page = Image.new("RGB", (width, head + tall + 30 * len(lines) + gap), "white")
+        draw = ImageDraw.Draw(page)
+        x = gap
+        for title, i in pics:
+            draw.text((x, 5), title, fill="black", font=font)
+            page.paste(i, (x, head))
+            x += i.width + gap
+        for n, line in enumerate(lines):
+            draw.text((gap, head + tall + 30 * n), line, fill="black", font=font)
+        page.save(path, quality=92)
+    return paths
+
+
+def _wrapped(parts, font, width):
+    """Each part and its words, in lines that fit: a cut-off description can't be judged."""
+    lines = []
+    for k, v in parts.items():
+        line = ""
         for word in f"{k}: {v}".split():
-            if line and font.getlength(f"{line} {word}") > width - 2 * gap:
+            if line and font.getlength(f"{line} {word}") > width:
                 lines.append(line)
                 line = "   "
             line = f"{line} {word}" if line else word
         lines.append(line)
-        line = ""
-    page = Image.new("RGB", (width, head + tall + 30 * len(lines) + gap), "white")
-    draw = ImageDraw.Draw(page)
-    x = gap
-    for (title, pics), w in zip(cols, wide):
-        draw.text((x, 5), title, fill="black", font=font)
-        y = head
-        for i in pics:
-            page.paste(i, (x, y))
-            y += i.height + gap
-        x += w + gap
-    for n, line in enumerate(lines):
-        draw.text((gap, head + tall + 30 * n), line, fill="black", font=font)
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    page.save(out, quality=92)
-    return out
+    return lines
