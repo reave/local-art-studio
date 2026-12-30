@@ -4,7 +4,12 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 ## Unreleased
 
-**local-ai-art, new:** `render-shots` films 3D models as anime-lit shots with camera moves, using Blender 5.0 or newer. A shot file names the models (VRM, GLB or OBJ), the framing, the move and the look; you get stills to check first, then one MP4 per shot and a `scenes.json` for motion-video. A commercial film refuses a VRM whose own licence rules that out (exit 5). See `references/cinematic.md`. It has been run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
+**local-ai-art, new:**
+- `animate --large` makes clips at about twice the default pixels (1344x768 in widescreen), for finished shots.
+- `upscale-video` upscales and sharpens a finished clip to 1080p or more with SeedVR2. It is optional and needs the `video_upscale` group (8.7 GB, Apache-2.0). It doesn't mend a face that drifts.
+- `render-shots` films 3D models as anime-lit shots with camera moves, using Blender 5.0 or newer. A shot file names the models (VRM, GLB or OBJ), the framing, the move and the look; you get stills to check first, then one MP4 per shot and a `scenes.json` for motion-video. A commercial film refuses a VRM whose own licence rules that out (exit 5). See `references/cinematic.md`. It has been run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
+
+**local-ai-art, fixed:** `run` no longer crashes after a finished job when the workflow loads a video. It tried to copy the source clip as if it were a result.
 
 **local-ai-art, new:** `film` works from one prompt to a finished 3D film in rounds: stills, measured checks, Claude's verdict, only the failed shots again, then the videos and one joined MP4. Consistency is a gate that nothing else can make up for: all shots share one set of model files, each model is held against a reference row in every shot, and a round that drifts can't replace a better one. It stops at a limit on rounds, rendering time and disk, and then calls the result a draft and lists what is missing. `build-model` turns a modelling script into GLB files with an animation for each shot. See `references/film-loop.md`. 3D only; run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows.
 

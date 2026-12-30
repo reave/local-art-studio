@@ -13,8 +13,10 @@ Commands
                                  while jobs are running or queued; stop --force stops anyway.
   txt2img   --prompt TAGS        Anime image with NoobAI-XL.
   img2img   --image P --prompt   Repaint an existing image (keeps pose/design at --denoise 0.5).
-  animate   --image P --prompt   Image -> ~5 s video with Wan 2.2 or AnimeGen (--loop for a seamless loop).
+  animate   --image P --prompt   Image -> ~5 s video with Wan 2.2 or AnimeGen (--loop for a seamless loop,
+                                 --large for a finished shot).
   upscale   --image P            Upscale 4x with Real-ESRGAN (--model for another catalogue upscaler).
+  upscale-video --video P        Upscale and sharpen a finished clip with SeedVR2 (needs the video_upscale group).
   cutout    --image P            Remove the background with BiRefNet -> RGBA PNG (--clean: largest blob only).
   image3d   --image P            Image -> GLB with TRELLIS.2 (cuts out first unless the image has alpha).
                                  Needs the hand-placed DINOv3 encoder (exit 7), 24 GB video memory (exit 3).
@@ -819,7 +821,7 @@ def submit(wf, out_dir, label, front=False):
     for out in h[pid]["outputs"].values():
         for kind in ("images", "videos", "gifs", "3d"):  # "3d": SaveGLB's list of saved models
             for f in out.get(kind, []) or []:
-                if f.get("type") == "temp":
+                if f.get("type", "output") != "output":  # a preview, or the clip a LoadVideo node read
                     continue
                 src = os.path.join(COMFY, "output", f.get("subfolder", "").replace("/", os.sep), f["filename"])
                 dst = os.path.join(out_dir, f"{label}_{f['filename']}" if label else f["filename"])
@@ -1512,6 +1514,46 @@ def cmd_upscale(a):
     submit(wf, a.out, a.name)
 
 
+MAX_VIDEO_SHORT = 2160  # upscale-video: a bigger clip would need tens of GB of RAM for its frames
+
+
+def video_size(path):
+    """(width, height) of a clip, from its header."""
+    import av
+    try:
+        with av.open(path) as f:
+            v = f.streams.video[0]
+            return v.width, v.height
+    except (av.FFmpegError, IndexError) as e:
+        sys.exit(f"can't read a video from {path}: {e}")
+
+
+def cmd_upscale_video(a):
+    """Upscale a finished clip with SeedVR2. It sharpens what is there; it does not mend a face that drifts."""
+    from lart_art import graphs
+    manifest = load_manifest()
+    try:
+        graphs.entry(manifest, a.model, "video_upscale")
+    except ValueError as e:
+        sys.exit(str(e))
+    if not os.path.isfile(a.video):
+        sys.exit(f"input video not found: {a.video}")
+    require_license(a.model, CONFIG, manifest)
+    _require_models(manifest, [a.model, *graphs.parts(manifest, a.model)])
+    w, h = video_size(a.video)
+    if not min(w, h) < a.short <= MAX_VIDEO_SHORT:
+        sys.exit(f"--short {a.short} must be more than the clip's shorter side ({min(w, h)}) and at most {MAX_VIDEO_SHORT}")
+    require_up()
+    wf = graphs.build_upscale_video(stage_input(a.video), a.model, short=a.short, seed=a.seed, catalogue=manifest)
+    check_workflow_licenses(wf, CONFIG, manifest)
+    q = call("/queue", timeout=30)
+    if not (q.get("queue_running") or q.get("queue_pending")):
+        # The clip is cut into chunks sized to the free memory, so a video model still loaded would shrink them.
+        call("/free", {"unload_models": True, "free_memory": True}, timeout=60)
+        time.sleep(2)
+    submit(wf, a.out, a.name)
+
+
 MAX_EDIT_IMAGES = 4  # klein takes several references; more than this only dilutes them
 
 
@@ -1716,6 +1758,9 @@ def cmd_image3d(a):
     wf = graphs.build_image3d(stage_input(source), manifest, encoder_file=os.path.basename(encoder))
     check_workflow_licenses(wf, CONFIG, manifest)
     submit(wf, a.out, a.name)
+
+
+LARGE_VIDEO_AREA = 1_040_000  # animate --large: pixels per frame, about 1344x768 in widescreen
 
 
 def cmd_animate(a):
@@ -2922,8 +2967,11 @@ def main(argv=None):
     p.add_argument("--frames", type=int, default=81, help="81 = 5 s at 16 fps")
     p.add_argument("--fps", type=int, default=16)
     p.add_argument("--size", default=None, help="WxH; default keeps the image aspect at ~--area pixels")
-    p.add_argument("--area", type=int, default=_FROM_PROFILE,
-                   help="target pixels per frame; default comes from the install tier")
+    size = p.add_mutually_exclusive_group()
+    size.add_argument("--area", type=int, default=_FROM_PROFILE,
+                      help="target pixels per frame; default comes from the install tier")
+    size.add_argument("--large", dest="area", action="store_const", const=LARGE_VIDEO_AREA,
+                      help="about twice the default size, for a finished shot: steadier detail, more memory and time")
     p.add_argument("--no-static-camera", dest="static_camera", action="store_false")
     p.add_argument("--no-polish", action="store_true")
     p.add_argument("--blend", type=int, default=8)
@@ -2933,6 +2981,12 @@ def main(argv=None):
     p.add_argument("--image", required=True)
     p.add_argument("--model", default="realesrgan_x4", help="catalogue upscale model id")
     p.set_defaults(fn=cmd_upscale)
+
+    p = sp.add_parser("upscale-video", help="upscale and sharpen a finished clip (SeedVR2)"); common(p)
+    p.add_argument("--video", required=True)
+    p.add_argument("--short", type=int, default=1080, help="the result's shorter side in pixels (default 1080)")
+    p.add_argument("--model", default="seedvr2_7b", help="catalogue video upscale model id")
+    p.set_defaults(fn=cmd_upscale_video)
 
     p = sp.add_parser("edit", help="change a picture by instruction, such as 'make it night' (FLUX.2 klein)"); common(p)
     p.add_argument("--image", required=True, action="append",

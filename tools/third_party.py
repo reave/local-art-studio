@@ -131,6 +131,8 @@ MODEL_NAMES = {
     "klein_4b": "FLUX.2 klein 4B image editing",
     "klein_text": "Qwen3 4B text encoder (for FLUX.2 klein)",
     "klein_vae": "FLUX.2 VAE",
+    "seedvr2_7b": "SeedVR2 7B video upscaler (ByteDance Seed)",
+    "seedvr2_vae": "SeedVR2 VAE",
     "dinov3_vitl": "DINOv3 ViT-L image encoder (Meta)",
 }
 
