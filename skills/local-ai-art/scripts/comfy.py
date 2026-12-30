@@ -3154,6 +3154,18 @@ def _design_part(text, judging):
     return name.strip(), (result.strip(), why)
 
 
+def _design_box(text):
+    """new=100,50,400,900 -> ("new", (100, 50, 400, 900))."""
+    name, _, value = text.partition("=")
+    try:
+        box = tuple(int(v) for v in value.split(","))
+    except ValueError:
+        box = ()
+    if len(box) != 4 or min(box[2:]) < 1:
+        sys.exit(f"--box wants new=X,Y,WIDTH,HEIGHT in pixels (or 1=... for the first approved picture), got '{text}'")
+    return name.strip().lower(), box
+
+
 def cmd_design(a):
     """The design check (lart_art.design): lock, side-by-side sheet, recorded answers, verdict."""
     from lart_art import design
@@ -3169,9 +3181,18 @@ def cmd_design(a):
         if a.action == "sheet":
             if not a.out:
                 sys.exit("design sheet needs --out FOLDER")
+            boxes = dict(_design_box(b) for b in a.box or [])
+            if "new" in boxes and len(a.pictures) > 1:
+                sys.exit("--box new=... fits one picture: make the sheets one picture at a time")
             for n, p in enumerate(a.pictures, 1):  # numbered: two folders may hold the same file name
                 stem = os.path.splitext(os.path.basename(p))[0]
-                print("output", design.sheet(a.dir, p, os.path.join(a.out, f"{n:02d}-{stem}-check.jpg")))
+                paths, missed = design.sheet(a.dir, p, os.path.join(a.out, f"{n:02d}-{stem}-check.jpg"), boxes=boxes)
+                for path in paths:
+                    print("output", path)
+                if missed:
+                    print(f"WARNING: could not find the figure in {', '.join(missed)}, so the close-ups there show the middle "
+                          "of the whole picture. Say where the figure or the face is: --box "
+                          f"{missed[-1]}=X,Y,WIDTH,HEIGHT", file=sys.stderr)
             if not a.pictures:
                 sys.exit("no pictures given")
             return
@@ -3606,7 +3627,10 @@ def main(argv=None):
                    help='new: what must not change, in words (hair="short, silver"). judge: same, drift:WHY, '
                         "hidden:WHY (not in the frame) or unsure:WHY (the user must look), for every part, after looking at the sheet")
     p.add_argument("--said", default=None, help="new: the user's own words approving the design, typed in chat or the option they chose on a card")
-    p.add_argument("--out", default=None, help="sheet: folder for one side-by-side JPEG per picture")
+    p.add_argument("--out", default=None, help="sheet: folder for three side-by-side JPEGs per picture (whole, upper part, lower part)")
+    p.add_argument("--box", action="append", metavar="WHICH=X,Y,W,H",
+                   help="sheet: where the close-ups look, in pixels: new=... or 1=... for the first approved picture, "
+                        "repeatable; for a figure in a painted scene, or the face (use another --out for that)")
     p.add_argument("--json", action="store_true", help="judge, check: machine-readable result")
     p.set_defaults(fn=cmd_design)
 
