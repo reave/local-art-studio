@@ -2,6 +2,10 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/). The version lives in `.claude-plugin/plugin.json`. Bump it with `python tools/bump_version.py patch|minor|major`, and merging to `main` publishes a release with the built zips.
 
+## Unreleased
+
+**tabletop-maps, docs:** the Foundry export has now been imported into a real Foundry 14.371 (roof, clip, doors, sight and light all worked), and the guide covers what to do after importing.
+
 ## 0.8.0 (2026-12-29)
 
 **Changed behaviour:** `start` now keeps ComfyUI's Python side offline too, not only its web page. A custom node that downloads its model on first use fails until you set `"offline": false` in the profile and restart ComfyUI. Code that opens its own connections is still not stopped.
