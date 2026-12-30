@@ -19,12 +19,12 @@ def _opencv_download_mb():
         return 48  # the wheel pinned in models.json when this was written
 
 
-def require_cv2():
-    """Return the cv2 module, or exit with code 6 and the way to install it (loop-repick needs optical flow)."""
+def require_cv2(what="loop-repick"):
+    """Return the cv2 module, or exit with code 6 and the way to install it (`what` is the command that needs it)."""
     try:
         import cv2
     except ImportError:
-        print("loop-repick needs opencv-python-headless; run Install-Stack.ps1 -Plan then -Install "
+        print(f"{what} needs opencv-python-headless; run Install-Stack.ps1 -Plan then -Install "
               f"(adds ~{_opencv_download_mb()} MB)", file=sys.stderr)
         raise SystemExit(EXIT_MISSING_DEPENDENCY) from None
     return cv2

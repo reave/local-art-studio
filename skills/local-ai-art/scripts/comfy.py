@@ -33,6 +33,8 @@ Commands
                                  only (--fps, --scale N or --size WxH, --bg RRGGBB). No GPU.
   layer-start / layer-shot       A character on green, then her clip over one fixed painting of the set, so the
                                  background can't change during the shot. No GPU.
+  clip-check CLIP... --start P --mouth X,Y,W,H   Compare takes of one near-still shot with its start picture: mouth
+                                 opening, named parts (--part NAME=X,Y,W,H), eyes. Exit 1 when all are rejected.
   cut-cycle / loop-repick / repaint / repaint-sprite   take --guard [--accept "why"]: the result is checked
                                  before it may replace the kept file (see `guard`).
   batch     JOBS.json --out DIR --manifest M.json   Many images from a jobs file; every model's licence is checked
@@ -2446,6 +2448,53 @@ def cmd_layer_shot(a):
 
 
 # ---------------------------------------------------------------- pixelate
+def cmd_clip_check(a):
+    """Rank takes of one shot by how well they keep the start picture's mouth, eyes and named parts."""
+    import lart_art
+    cv2 = lart_art.require_cv2("clip-check")
+    import numpy as np
+    from PIL import Image
+    from lart_art import takes
+    _need_image(a.start)
+    with Image.open(a.start) as im:
+        start = np.array(im.convert("RGB"))
+    size = start.shape[1], start.shape[0]
+    results = []
+    try:
+        mouth = takes.box(a.mouth, size, "--mouth")
+        face = takes.box(a.face, size, "--face") if a.face else takes.face_around(mouth, size)
+        eyes = [takes.box(e, size, "--eye") for e in a.eye]
+        parts = {}
+        for p in a.part:
+            name, eq, b = p.partition("=")
+            if not eq or not name.strip() or name in parts:
+                raise takes.TakeError(f"--part wants NAME=X,Y,WIDTH,HEIGHT with a new name each time, got '{p}'")
+            parts[name] = takes.box(b, size, f"--part {name}")
+        for clip in a.clip:
+            frames = _clip_frames(clip)
+            if not frames:
+                raise takes.TakeError(f"{clip} has no frames")
+            if frames[0].shape != start.shape:
+                raise takes.TakeError(f"{clip} is {frames[0].shape[1]}x{frames[0].shape[0]} but the start picture is "
+                                      f"{size[0]}x{size[1]}; use the picture the clip was animated from, at its size")
+            rows = takes.measure(cv2, start, frames, mouth, face, parts, eyes)
+            results.append(dict(takes.verdict(rows, mouth), clip=clip, frames=rows))
+    except takes.TakeError as e:
+        sys.exit(str(e))
+    best = [results[i] for i in takes.rank(results)]
+    if a.json:
+        print(json.dumps(best, indent=1))
+    else:
+        for r in best:
+            print(f"{r['result'].upper():7} {r['clip']}")
+            for w in r["why"]:
+                print(f"        {w}")
+            print("        " + ", ".join(f"{n} {v:.2f}" for n, (v, _) in r["parts"].items()))
+        print("Watch the best take before using it: this can't see a changed highlight, a torn cape or a new object")
+    if all(r["result"] == takes.REJECT for r in best):
+        sys.exit("every take is rejected; make more with other seeds")
+
+
 def _pixel_frames(path, one):
     """An image (one=True), a folder of frames or a clip -> frames. Transparency is kept: the frames are RGBA
     when any of them has an alpha channel, else RGB."""
@@ -3336,6 +3385,17 @@ def main(argv=None):
                    help="which part of an enlarged or wider set to show: 0,0 top left, 1,1 bottom right (default 0.5,0.5)")
     p.add_argument("--wrap", type=float, default=0.35, help="how much of the set's light falls on the figure's edges, 0-1 (default 0.35)")
     p.set_defaults(fn=cmd_layer_shot)
+
+    p = sp.add_parser("clip-check", help="which takes kept the mouth shut and the costume the same (needs OpenCV, no GPU)")
+    p.add_argument("clip", nargs="+", metavar="CLIP", help="takes of the same shot, from the same start picture")
+    p.add_argument("--start", required=True, help="the picture they were animated from, at the clips' size")
+    p.add_argument("--mouth", required=True, metavar="X,Y,W,H", help="box around the closed mouth, in pixels of --start")
+    p.add_argument("--face", metavar="X,Y,W,H", help="box around the face (default: worked out from --mouth)")
+    p.add_argument("--eye", action="append", default=[], metavar="X,Y,W,H", help="box around one eye; repeat for the other")
+    p.add_argument("--part", action="append", default=[], metavar="NAME=X,Y,W,H",
+                   help="a part that must not change, such as star=507,330,108,111; repeat for more")
+    p.add_argument("--json", action="store_true", help="print every frame's numbers as JSON")
+    p.set_defaults(fn=cmd_clip_check)
 
     p = sp.add_parser("cut-cycle", help="walk clip over flat green -> sprite strip (STRIP.png + STRIP.map.json)")
     p.add_argument("clip", metavar="CLIP_OR_DIR", help="the clip, or a folder of frames")
