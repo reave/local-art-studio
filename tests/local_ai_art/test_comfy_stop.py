@@ -1,5 +1,5 @@
 """comfy.py stop: refuses with jobs queued (unless --force), reports honestly whether ComfyUI really stopped,
-turns timeouts into stop failures; gpu_apps reads nvidia-smi's table."""
+turns timeouts into stop failures; gpu_apps reads nvidia-smi's process list."""
 import argparse
 import subprocess
 
@@ -80,25 +80,19 @@ def test_stop_no_pid_found(stopper):
     assert "8188" in str(e.value.code) and "could not find" in str(e.value.code).lower()
 
 
-WINDOWS_SMI = """\
-+-----------------------------------------------------------------------------------------+
-| Processes:                                                                              |
-|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
-|        ID   ID                                                               Usage      |
-|=========================================================================================|
-|    0   N/A  N/A            1460    C+G   C:\\Windows\\System32\\dwm.exe              N/A      |
-|    0   N/A  N/A            7716    C+G   C:\\Windows\\explorer.exe                     N/A      |
-|    0   N/A  N/A           12044      C   ...\\python_embeded\\python.exe                N/A      |
-|    0   N/A  N/A           20480    C+G   D:\\Games\\SomeGame\\SomeGame.exe              N/A      |
-|    0   N/A  N/A           21312    C+G   ...les\\Blender Foundation\\blender.exe        N/A      |
-+-----------------------------------------------------------------------------------------+
+GPU_PROCESSES = r"""C:\Windows\System32\dwm.exe
+C:\WINDOWS\Explorer.EXE
+E:\ai-art\ComfyUI\python_embeded\python.exe
+D:\Games\Some Game, Deluxe\Binaries\Win64\SomeVeryLongGameName-Win64-Shipping.exe
+C:\Program Files\Blender Foundation\blender.exe
+[Insufficient Permissions]
 """
 
 
-def test_gpu_apps_windows_table():
-    apps = comfy.parse_gpu_apps(WINDOWS_SMI)
-    assert "SomeGame.exe" in apps and "blender.exe" in apps
-    assert "dwm.exe" not in apps and "explorer.exe" not in apps and "python.exe" not in apps
+def test_gpu_apps_names_games_and_skips_the_shell(monkeypatch):
+    monkeypatch.setattr(comfy.subprocess, "run",
+                        lambda args, **k: comfy.subprocess.CompletedProcess(args, 0, GPU_PROCESSES, ""))
+    assert comfy.gpu_apps() == ["SomeVeryLongGameName-Win64-Shipping.exe", "blender.exe"]
 
 
 def test_gpu_apps_no_nvidia_smi(monkeypatch):

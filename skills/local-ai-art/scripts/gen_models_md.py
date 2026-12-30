@@ -39,6 +39,7 @@ def render(manifest):
     for m in manifest["models"]:
         if m["group"] not in groups:
             groups.append(m["group"])
+    lines += ["", "## Contents", ""] + [f"- {g}" for g in groups + (["Tools"] if manifest.get("tools") else [])]
     for g in groups:
         lines += ["", f"## {g}", "",
                   "| id | purpose | size | licence | commercial output | summary | link |",

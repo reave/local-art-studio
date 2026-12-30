@@ -71,6 +71,7 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 |---|---|---|
 | New anime image | `txt2img --prompt "<tags>" [--size 832x1216] [--count 4]` | `references/prompting.md` |
 | New painterly or tabletop image, commercial-safe | `txt2img --model sdxl_base --prompt "<sentence>" [--control cn_depth=guide.png:0.6:0.6] [--hires 1.5]` | `references/brief-format.md` |
+| New image with lettering, people, a prop on a plain background, or a battle map (if the `zimage` group is installed) | `txt2img --model zimage_turbo --prompt "<sentence>"` | `references/prompting.md` |
 | Restyle / clean up / re-render existing art, keep pose & design | `img2img --image P --prompt "<tags describing it>" [--denoise 0.5] [--mask M.png] [--init2 P2 --blend 0.5]` | `references/repaint-recipes.md` |
 | Repaint a big plate in tiles, keep its lettering | `repaint --image P --prompt "<style>" [--scale 2] [--keep x0,y0,x1,y1] [--control-tile] [--guide M[:T]=G.png ...] --out F.png` | `references/repaint-recipes.md` |
 | Repaint a cut-out sprite, same silhouette | `repaint-sprite --image P --prompt "<style>" --out F.png` | `references/repaint-recipes.md` |
@@ -102,6 +103,8 @@ Other commands (all take `-h`):
 | Command | What it does |
 |---|---|
 | `status` / `start` | Show the stack, models, GPU and queue / start ComfyUI. |
+| `edit --image P --prompt "make it night"` | Change a picture by instruction (FLUX.2 klein); up to 3 more `--image` as references. Needs the `edit` group. |
+| `verify [--groups G]` | Check installed model files against the catalogue's SHA-256; changes nothing. |
 | `free` / `stop [--force]` | Unload models / shut ComfyUI down. Both refuse while jobs are queued. Only `stop` takes `--force` (it loses the jobs); `free` has no flag. |
 | `clean [--days 7] [--list]` / `clean --yes` | Show the copies of inputs and results this skill left inside ComfyUI, older than a week / delete them. Run `--yes` only after the user saw the totals and agreed: a result whose copy in `--out` is gone exists only there. |
 | `license list` / `license accept <id>` | Show which models need the user's OK / record it (only on the user's own yes). |

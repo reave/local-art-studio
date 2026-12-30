@@ -21,7 +21,10 @@ UNION_TYPES = {
     "repaint": "repaint",
 }
 
-UNION_MODEL_IDS = ("cn_union",)
+UNION_MODEL_IDS = ("cn_union", "cn_zimage")
+
+# What Z-Image's union ControlNet was trained on. It reads the guide itself, so the type is only checked.
+ZIMAGE_TYPES = {UNION_TYPES[t] for t in ("auto", "openpose", "depth", "scribble", "canny")}
 
 # A registered LoRA's strength when neither the command line nor the job gives one.
 DEFAULT_LORA_STRENGTH = 0.85
@@ -48,6 +51,33 @@ def entry(catalogue, model_id, what):
     if m.get("kind") != what:
         raise ValueError(f"'{model_id}' is a {m.get('kind')}, not a {what}")
     return m
+
+
+def family(m):
+    """The model family of a checkpoint or ControlNet entry. Entries without the field are SDXL."""
+    return m.get("family") or "sdxl"
+
+
+def parts(catalogue, model_id):
+    """The catalogue ids a model needs besides its own file (text encoder, VAE)."""
+    m = next((m for m in catalogue.get("models", []) if m.get("id") == model_id), {})
+    return list(m.get("parts") or [])
+
+
+def check_controls(catalogue, model_id, controls):
+    """ValueError for an unknown ControlNet, one of another model family, or a type it doesn't take."""
+    fam = family(entry(catalogue, model_id, "checkpoint"))
+    for c in controls or ():
+        cm = entry(catalogue, c["model"], "controlnet")
+        if family(cm) != fam:
+            fits = [m["id"] for m in catalogue["models"] if m.get("kind") == "controlnet" and family(m) == fam]
+            raise ValueError(f"ControlNet {cm['id']} does not work with {model_id} (use: {', '.join(fits) or 'none'})")
+        if c.get("type"):
+            if cm["id"] not in UNION_MODEL_IDS:
+                raise ValueError(f"a ControlNet type only applies to the union model, not '{cm['id']}'")
+            if union_type(c["type"]) not in ZIMAGE_TYPES and fam == "zimage":
+                raise ValueError(f"{cm['id']} has no '{c['type']}' type (it takes canny, depth, openpose, hed, "
+                                 "scribble and mlsd guides)")
 
 
 def _basename(dest):
@@ -79,6 +109,11 @@ def build_image(model_id, prompt, negative, size, seed, *, init=None, denoise=1.
         raise ValueError("init2 needs init (the image it is blended with)")
     if mask and not init:
         raise ValueError("a mask needs a source image (init): the mask says which part of it to repaint")
+    if family(ck) == "zimage":
+        if loras:
+            raise ValueError(f"LoRAs are SDXL only here; {model_id} takes none")
+        check_controls(catalogue, model_id, controls)
+    vae = ["1", 2]
 
     g = {
         "1": {"class_type": "CheckpointLoaderSimple", "_meta": {"title": "Checkpoint"},
@@ -89,6 +124,9 @@ def build_image(model_id, prompt, negative, size, seed, *, init=None, denoise=1.
               "inputs": {"clip": ["1", 1], "text": negative}},
     }
     pos, neg = ["2", 0], ["3", 0]
+    if family(ck) == "zimage":
+        vae = _zimage_loaders(g, catalogue, ck, cfg, controls)
+        controls = ()
 
     for k, c in enumerate(controls or ()):
         cm = entry(catalogue, c["model"], "controlnet")
@@ -107,7 +145,7 @@ def build_image(model_id, prompt, negative, size, seed, *, init=None, denoise=1.
         g[ap] = {"class_type": "ControlNetApplyAdvanced", "_meta": {"title": f"Apply ControlNet {k}"},
                  "inputs": {"positive": pos, "negative": neg, "control_net": cn, "image": [li, 0],
                             "strength": float(c.get("strength", 0.6)), "start_percent": 0.0,
-                            "end_percent": float(c.get("end", 0.6)), "vae": ["1", 2]}}
+                            "end_percent": float(c.get("end", 0.6)), "vae": vae}}
         pos, neg = [ap, 0], [ap, 1]
 
     if init:
@@ -123,7 +161,7 @@ def build_image(model_id, prompt, negative, size, seed, *, init=None, denoise=1.
                        "inputs": {"image1": ["41", 0], "image2": ["43", 0], "blend_factor": float(blend),
                                   "blend_mode": "normal"}}
             img = ["44", 0]
-        g["45"] = {"class_type": "VAEEncode", "_meta": {"title": "Encode init"}, "inputs": {"pixels": img, "vae": ["1", 2]}}
+        g["45"] = {"class_type": "VAEEncode", "_meta": {"title": "Encode init"}, "inputs": {"pixels": img, "vae": vae}}
         latent, den = ["45", 0], float(denoise)
         if mask:  # white = repaint; the unmasked part of the latent is kept
             g["46"] = {"class_type": "LoadImage", "_meta": {"title": "Mask"}, "inputs": {"image": mask}}
@@ -135,22 +173,22 @@ def build_image(model_id, prompt, negative, size, seed, *, init=None, denoise=1.
                        "inputs": {"samples": ["45", 0], "mask": ["48", 0]}}
             latent = ["49", 0]
     else:
-        g["20"] = {"class_type": "EmptyLatentImage", "_meta": {"title": "Canvas"},
-                   "inputs": {"width": w, "height": h, "batch_size": 1}}
+        g["20"] = {"class_type": "EmptySD3LatentImage" if family(ck) == "zimage" else "EmptyLatentImage",
+                   "_meta": {"title": "Canvas"}, "inputs": {"width": w, "height": h, "batch_size": 1}}
         latent, den = ["20", 0], 1.0
 
     g["6"] = {"class_type": "KSampler", "_meta": {"title": "Base pass"},
               "inputs": {"model": ["1", 0], "positive": pos, "negative": neg, "latent_image": latent, "seed": int(seed),
                          "steps": steps, "cfg": cfg, "sampler_name": s["sampler"], "scheduler": s["scheduler"],
                          "denoise": den}}
-    g["7"] = {"class_type": "VAEDecode", "_meta": {"title": "Decode"}, "inputs": {"samples": ["6", 0], "vae": ["1", 2]}}
+    g["7"] = {"class_type": "VAEDecode", "_meta": {"title": "Decode"}, "inputs": {"samples": ["6", 0], "vae": vae}}
     last = ["7", 0]
 
     if hires and hires > 1:
         g["30"] = {"class_type": "ImageScaleBy", "_meta": {"title": "Upscale"},
                    "inputs": {"image": ["7", 0], "upscale_method": "lanczos", "scale_by": float(hires)}}
         g["31"] = {"class_type": "VAEEncode", "_meta": {"title": "Encode upscaled"},
-                   "inputs": {"pixels": ["30", 0], "vae": ["1", 2]}}
+                   "inputs": {"pixels": ["30", 0], "vae": vae}}
         hi_latent = ["31", 0]
         if mask:  # the second pass repaints only the masked part too; the mask is scaled by the same factor
             g["34"] = {"class_type": "ImageScaleBy", "_meta": {"title": "Mask to hi-res"},
@@ -166,14 +204,47 @@ def build_image(model_id, prompt, negative, size, seed, *, init=None, denoise=1.
                               "sampler_name": s["sampler"], "scheduler": s["scheduler"],
                               "denoise": float(hires_denoise)}}
         g["33"] = {"class_type": "VAEDecode", "_meta": {"title": "Decode hi-res"},
-                   "inputs": {"samples": ["32", 0], "vae": ["1", 2]}}
+                   "inputs": {"samples": ["32", 0], "vae": vae}}
         last = ["33", 0]
 
     g["8"] = {"class_type": "SaveImage", "_meta": {"title": "Save"},
               "inputs": {"images": last, "filename_prefix": filename_prefix}}
+    if family(ck) == "zimage":
+        for n in node_ids(g, "KSampler"):
+            g[n]["inputs"]["model"] = ["52", 0]
     if loras:
         _add_loras(g, loras)
     return g
+
+
+def _zimage_loaders(g, catalogue, ck, cfg, controls):
+    """Swap the SDXL loader for Z-Image's three files and add its ControlNets, which patch the model instead of the
+    prompt. Same nodes and values as Comfy-Org/workflow_templates image_z_image_turbo_int8 and
+    image_z_image_turbo_fun_union_controlnet (read 2026-12-29). Returns the VAE; node 52 is the model to sample."""
+    enc, vae = (next(m for m in catalogue["models"] if m["id"] == p) for p in ck["parts"])
+    g["1"] = {"class_type": "UNETLoader", "_meta": {"title": "Z-Image"},
+              "inputs": {"unet_name": _basename(ck["dest"]), "weight_dtype": "default"}}
+    g["50"] = {"class_type": "CLIPLoader", "_meta": {"title": "Text encoder"},
+               "inputs": {"clip_name": _basename(enc["dest"]), "type": "lumina2", "device": "default"}}
+    g["51"] = {"class_type": "VAELoader", "_meta": {"title": "VAE"}, "inputs": {"vae_name": _basename(vae["dest"])}}
+    g["2"]["inputs"]["clip"] = g["3"]["inputs"]["clip"] = ["50", 0]
+    if cfg <= 1:  # the distilled model runs without guidance: a negative prompt has no effect
+        g["3"] = {"class_type": "ConditioningZeroOut", "_meta": {"title": "No negative"},
+                  "inputs": {"conditioning": ["2", 0]}}
+    model = ["1", 0]
+    for k, c in enumerate(controls or ()):
+        cm = entry(catalogue, c["model"], "controlnet")
+        g[f"10{k}"] = {"class_type": "LoadImage", "_meta": {"title": f"Control image {k}"},
+                       "inputs": {"image": c["image"]}}
+        g[f"11{k}"] = {"class_type": "ModelPatchLoader", "_meta": {"title": f"ControlNet {k}"},
+                       "inputs": {"name": _basename(cm["dest"])}}
+        g[f"13{k}"] = {"class_type": "QwenImageDiffsynthControlnet", "_meta": {"title": f"Apply ControlNet {k}"},
+                       "inputs": {"model": model, "model_patch": [f"11{k}", 0], "vae": ["51", 0],
+                                  "image": [f"10{k}", 0], "strength": float(c.get("strength", 0.8))}}
+        model = [f"13{k}", 0]
+    g["52"] = {"class_type": "ModelSamplingAuraFlow", "_meta": {"title": "Sampling shift"},
+               "inputs": {"model": model, "shift": 3.0}}
+    return ["51", 0]
 
 
 def _add_loras(g, loras):
@@ -194,6 +265,65 @@ def _add_loras(g, loras):
             n["inputs"]["clip"] = clip
         elif n["class_type"] == "KSampler":
             n["inputs"]["model"] = model
+
+
+# ---------------------------------------------------------------- edit
+def edit_size(size, pixels=1024 * 1024):
+    """(width, height) for an edit: the picture's own shape at about one megapixel, in multiples of 16."""
+    w, h = size
+    k = (pixels / (w * h)) ** 0.5
+    return tuple(max(256, round(v * k / 16) * 16) for v in (w, h))
+
+
+def build_edit(model_id, prompt, images, size, seed, *, steps=4, catalogue, filename_prefix="claude/edit"):
+    """FLUX.2 klein: change a picture as the prompt says. `images` is [(staged name, (width, height))]: the first is
+    the picture to edit, the others are references. Same nodes and values as Comfy-Org/workflow_templates
+    image_flux2_klein_image_edit_4b_distilled (read 2026-12-29), except that ImageScale gets the size worked out here."""
+    m = entry(catalogue, model_id, "image_edit")
+    enc, vae = (next(x for x in catalogue["models"] if x["id"] == p) for p in m["parts"])
+    w, h = size
+    g = {
+        "1": {"class_type": "UNETLoader", "_meta": {"title": "FLUX.2 klein"},
+              "inputs": {"unet_name": _basename(m["dest"]), "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "_meta": {"title": "Text encoder"},
+              "inputs": {"clip_name": _basename(enc["dest"]), "type": "flux2", "device": "default"}},
+        "3": {"class_type": "VAELoader", "_meta": {"title": "VAE"}, "inputs": {"vae_name": _basename(vae["dest"])}},
+        "4": {"class_type": "CLIPTextEncode", "_meta": {"title": "Instruction"},
+              "inputs": {"clip": ["2", 0], "text": prompt}},
+        "5": {"class_type": "ConditioningZeroOut", "_meta": {"title": "No negative"},
+              "inputs": {"conditioning": ["4", 0]}},
+    }
+    pos, neg = ["4", 0], ["5", 0]
+    for k, (name, own) in enumerate(images):
+        iw, ih = edit_size(own)
+        g[f"10{k}"] = {"class_type": "LoadImage", "_meta": {"title": f"Image {k + 1}"}, "inputs": {"image": name}}
+        g[f"11{k}"] = {"class_type": "ImageScale", "_meta": {"title": f"Image {k + 1} at 1 MP"},
+                       "inputs": {"image": [f"10{k}", 0], "upscale_method": "lanczos", "width": iw, "height": ih,
+                                  "crop": "disabled"}}
+        g[f"12{k}"] = {"class_type": "VAEEncode", "_meta": {"title": f"Encode {k + 1}"},
+                       "inputs": {"pixels": [f"11{k}", 0], "vae": ["3", 0]}}
+        for col, cond in ((13, pos), (14, neg)):
+            g[f"{col}{k}"] = {"class_type": "ReferenceLatent", "_meta": {"title": f"Reference {k + 1}"},
+                              "inputs": {"conditioning": cond, "latent": [f"12{k}", 0]}}
+        pos, neg = [f"13{k}", 0], [f"14{k}", 0]
+    g.update({
+        "20": {"class_type": "EmptyFlux2LatentImage", "_meta": {"title": "Canvas"},
+               "inputs": {"width": w, "height": h, "batch_size": 1}},
+        "21": {"class_type": "Flux2Scheduler", "_meta": {"title": "Steps"},
+               "inputs": {"steps": int(steps), "width": w, "height": h}},
+        "22": {"class_type": "KSamplerSelect", "_meta": {"title": "Sampler"}, "inputs": {"sampler_name": "euler"}},
+        "23": {"class_type": "RandomNoise", "_meta": {"title": "Seed"}, "inputs": {"noise_seed": int(seed)}},
+        "24": {"class_type": "CFGGuider", "_meta": {"title": "Guider"},
+               "inputs": {"model": ["1", 0], "positive": pos, "negative": neg, "cfg": 1.0}},
+        "25": {"class_type": "SamplerCustomAdvanced", "_meta": {"title": "Sample"},
+               "inputs": {"noise": ["23", 0], "guider": ["24", 0], "sampler": ["22", 0], "sigmas": ["21", 0],
+                          "latent_image": ["20", 0]}},
+        "26": {"class_type": "VAEDecode", "_meta": {"title": "Decode"},
+               "inputs": {"samples": ["25", 0], "vae": ["3", 0]}},
+        "27": {"class_type": "SaveImage", "_meta": {"title": "Save"},
+               "inputs": {"images": ["26", 0], "filename_prefix": filename_prefix}},
+    })
+    return g
 
 
 # ---------------------------------------------------------------- upscale, cutout, image3d

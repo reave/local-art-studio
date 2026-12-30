@@ -2,6 +2,26 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/). The version lives in `.claude-plugin/plugin.json`. Bump it with `python tools/bump_version.py patch|minor|major`, and merging to `main` publishes a release with the built zips.
 
+## 0.8.0 (2026-12-29)
+
+**Changed behaviour:** `start` now keeps ComfyUI's Python side offline too, not only its web page. A custom node that downloads its model on first use fails until you set `"offline": false` in the profile and restart ComfyUI. Code that opens its own connections is still not stopped.
+
+**local-ai-art, new:**
+- **Z-Image Turbo**, an opt-in image model (`--model zimage_turbo`, install the `zimage` group): full-sentence prompts, readable lettering, its own ControlNet, and a licence that allows selling the results. SDXL and NoobAI stay the defaults.
+- **`edit`** changes a picture by instruction ("make it night") with FLUX.2 klein, with up to three reference pictures. It needs the `edit` group.
+- `verify` checks the model files already on disk against the catalogue's SHA-256, and changes nothing.
+
+**local-ai-art, fixed:**
+- `status` names a running game even when its path is long. `nvidia-smi` cut such names short, so they were dropped.
+- A ControlNet that doesn't belong to the chosen model is refused before anything runs.
+- `run` checks the licence of a LoRA named by a `<lora:...>` tag in a custom node, or without its file extension.
+- `repaint`, `repaint-sprite` and `cutout --clean` record the models behind their result, so a commercial video can refuse it.
+- An `upscale`, `img2img` or `animate` of a picture made with a restricted model now names that model as well. It used to look commercial-safe.
+
+**wallpaper-engine-builder, new:** a starter project in `starter/`. It is a small working wallpaper (a night valley, a clock, windows that glow with your music) that needs only Node.js, with settings, a frame limit, tests, the `guard` and `build` commands the installer expects, and a browser preview. Put your own painting in `art/` to replace the valley.
+
+**tabletop-maps, new:** the Foundry export includes roofs and animated layers as tiles. A roof fades when a token walks under it. Upload the export's `layers` folder with the map image. Foundry 14.371's own code accepts the file; an import into a running world is not yet tried.
+
 ## 0.7.0 (2026-12-29)
 
 **motion-video, a new skill:** turns your images and clips into one finished video on your own PC with HyperFrames: cross-fades, slow zooms, captions, looping clips and music, rendered to MP4, WebM, MOV or GIF.

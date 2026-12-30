@@ -11,10 +11,10 @@ from pathlib import Path
 REQUIRED = ("id", "group", "repo", "path", "dest", "bytes", "license", "license_url",
             "kind", "purpose", "commercial_output", "license_summary", "default_for")
 KINDS = ("checkpoint", "diffusion_model", "lora", "text_encoder", "vae", "controlnet",
-         "upscale", "cutout", "image_to_3d")
+         "upscale", "cutout", "image_to_3d", "image_edit")
 COMMERCIAL = ("yes", "restricted", "no")
 DEST_PREFIXES = ("checkpoints/", "diffusion_models/", "loras/", "text_encoders/", "vae/",
-                 "controlnet/", "upscale_models/", "clip_vision/", "background_removal/", "3d/")
+                 "controlnet/", "model_patches/", "upscale_models/", "clip_vision/", "background_removal/", "3d/")
 PACKAGE_REQUIRED = ("name", "version", "license", "license_url", "purpose", "bytes_approx")
 # An exact pin: a bare version such as 5.1.0.95 (the installer runs pip install name==version).
 EXACT_VERSION = re.compile(r"[0-9]+(\.[0-9]+)*([a-z]+[0-9]*|\.(post|dev)[0-9]+)*")
@@ -25,6 +25,7 @@ SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}")
 # An exact pin of a pip package, with an optional local version such as torch's 2.11.0+cu128.
 EXACT_LOCAL_VERSION = re.compile(r"[0-9]+(\.[0-9]+)*([a-z]+[0-9]*|\.(post|dev)[0-9]+)*(\+[A-Za-z0-9]+(\.[A-Za-z0-9]+)*)?")
+FAMILIES = ("sdxl", "zimage")
 DENY_REPOS = ("tencent/Hunyuan3D*", "briaai/RMBG-2.0")
 
 
@@ -224,6 +225,11 @@ def validate(manifest):
         for pat in DENY_REPOS:
             if fnmatch.fnmatchcase(repo.lower(), pat.lower()):
                 errors.append(f"{mid}: repo '{repo}' is on the deny-list ({pat})")
+        if "family" in m and m["family"] not in FAMILIES:
+            errors.append(f"{mid}: family must be one of {', '.join(FAMILIES)}")
+        for p in m.get("parts") or []:  # the other files a split model needs, in the same group
+            if not any(x.get("id") == p and x.get("group") == m.get("group") for x in models):
+                errors.append(f"{mid}: part '{p}' is not in the catalogue's {m.get('group')} group")
         if "sampling" in m:
             errors += validate_sampling(mid, m)
         # manual_download: the installers and fetch_models.py never fetch it; they print manual_note instead.

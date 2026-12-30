@@ -131,7 +131,7 @@ WE_TEXT_SUFFIXES = {".md", ".json", ".html", ".txt", ".ps1", ".mjs", ".py", ".js
 
 
 def _we_text_files():
-    return sorted(p for p in WE.rglob("*") if p.is_file() and p.suffix.lower() in WE_TEXT_SUFFIXES)
+    return sorted(p for p in WE.rglob("*") if p.is_file() and (p.suffix.lower() in WE_TEXT_SUFFIXES or p.name == ".gitignore"))
 
 
 def _we_owner_hits_in(path):

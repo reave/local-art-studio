@@ -188,3 +188,43 @@ def test_run_detects_a_restricted_checkpoint_in_a_custom_node(node):
 def test_every_downloaded_model_has_a_sha256():
     assert [m["id"] for m in MANIFEST["models"] if not m.get("manual_download") and not m.get("sha256")] == []
     assert all(b.get("sha256") for b in MANIFEST["comfyui"]["builds"].values())
+
+
+# ------------------------------------------------------------ LoRAs named loosely
+@pytest.fixture
+def loras(tmp_path, monkeypatch):
+    """Two LoRA files on disk: a registered one (hero, trained on NoobAI) and a loose download."""
+    root = tmp_path / "models" / "loras"
+    (root / "hero").mkdir(parents=True)
+    (root / "hero" / "hero.safetensors").write_bytes(b"x")
+    (root / "hero" / "lora.json").write_text(json.dumps({"name": "hero", "base": "noobai"}))
+    (root / "sub").mkdir()
+    (root / "sub" / "Loose.v2.safetensors").write_bytes(b"x")
+    monkeypatch.setattr(comfy, "MODELS", str(tmp_path / "models"))
+
+
+@pytest.mark.parametrize("node, want", [
+    ({"class_type": "Power Prompt", "inputs": {"text": "a cat <lora:hero:0.8>, <LORA:gone:1:0.5>"}}, ["hero/hero.safetensors", "gone"]),
+    ({"class_type": "CLIPTextEncode (Pack)", "inputs": {"text": "<lora:sub/loose.v2:1>"}}, ["sub/Loose.v2.safetensors"]),
+    ({"class_type": "Tag Loader", "inputs": {"text": "<lora:hero.safetensors:1>"}}, ["hero/hero.safetensors"]),
+    ({"class_type": "Any Loader", "inputs": {"lora_1": "loose.v2", "lora_2": "None", "lora_mode": "simple"}}, ["sub/Loose.v2.safetensors"]),
+    ({"class_type": "CLIPTextEncode", "inputs": {"text": "<lora:hero:1>"}}, []),  # only text to ComfyUI's own node
+])
+def test_a_lora_is_found_by_tag_or_without_its_extension(loras, node, want):
+    assert comfy.loras_in_workflow({"1": node}) == want
+
+
+def test_a_tagged_lora_meets_the_licence_gate(loras, capsys):
+    def check(text, accepted):
+        comfy.check_workflow_licenses({"1": {"class_type": "Power Prompt", "inputs": {"text": text}}},
+                                      {"licenses_accepted": accepted}, MANIFEST)
+    for text, say in (("<lora:hero:1>", "comfy license accept noobai"), ("<lora:Loose.v2:1>", "not registered")):
+        with pytest.raises(SystemExit) as e:
+            check(text, {})
+        assert e.value.code == 5 and say in capsys.readouterr().err
+    check("<lora:hero:1>", {"noobai": "test"})
+
+
+def test_a_restricted_checkpoint_is_found_without_its_extension():
+    wf = {"1": {"class_type": "Easy Loader", "inputs": {"ckpt": "sdxl/NoobAI-XL-v1.1"}}}
+    assert comfy.models_in_workflow(wf, MANIFEST) == ["noobai"]

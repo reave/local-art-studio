@@ -12,6 +12,7 @@ The rule for every default: the licence must let the user sell or publish what t
 - cutout: background removal
 - image3d: image-to-3D with ComfyUI's native TRELLIS.2
 - ControlNets for NoobAI
+- Opt-in: Z-Image Turbo and FLUX.2 klein
 - Sampling defaults
 
 ## paint: one SDXL-class checkpoint for painterly fantasy and top-down scenes
@@ -113,6 +114,26 @@ Not added to the catalogue (researched 2026-11-27, nothing downloaded). An earli
 - Without a clear licence there is no catalogue group `control_noob`. Revisit if the authors publish a card, or add the entries by hand with `commercial_output: "restricted"` once the user has read the Fair AI Public License.
 
 **xinsir ControlNets on NoobAI (documented caveat, not yet tested live).** `cn_depth`, `cn_canny`, `cn_openpose` and `cn_union` were trained on SDXL base. NoobAI is an SDXL-derived anime model, so they load and work, but expect weaker adherence than on `sdxl_base`: lower `--control` strength and `end` values drift less, higher ones can fight the anime style. To be confirmed with a live comparison.
+
+## Opt-in: Z-Image Turbo and FLUX.2 klein
+
+Checked on 2026-12-29 against the Hugging Face repos and ComfyUI's workflow templates package (`comfyui-workflow-templates-json` 0.1.168). Neither is a default: SDXL stays the default for painterly and tabletop work until a side-by-side on a real GPU says otherwise.
+
+| id | File | Size | Licence |
+|---|---|---|---|
+| `zimage_turbo` | `z_image_turbo_int8_convrot.safetensors` | 6.20 GB | Apache-2.0 |
+| `zimage_text`, `zimage_vae` | `qwen_3_4b_fp8_mixed.safetensors`, `ae.safetensors` | 5.97 GB | Apache-2.0 |
+| `cn_zimage` | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-2602-8steps.safetensors` | 6.71 GB | Apache-2.0 |
+| `klein_4b` | `flux-2-klein-4b.safetensors` | 7.75 GB | Apache-2.0 |
+| `klein_text`, `klein_vae` | `qwen_3_4b.safetensors`, `flux2-vae.safetensors` | 8.38 GB | Apache-2.0 |
+
+The two text encoders are the same model at different precision. Each group carries the one its official template uses, so either group works alone.
+
+Other models, from a December 2026 comparison (gpuwerk.com), licences not read at the source:
+- **FLUX 3 Image Klein** (October 2026): its FLUX Kommunity licence covers commercial use only under a revenue cap, so it can't be a commercial-safe entry.
+- **Ming-Image-0.2-Design** (MIT) and **HiDream-O1-Image** (MIT): commercial-safe, but not evaluated here.
+- **Qwen-Image-2512** (Apache-2.0): 20B parameters, about 30 GB at fp8.
+- **Qwen-Image-2.1:** research licence.
 
 ## Sampling defaults
 

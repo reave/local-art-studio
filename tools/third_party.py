@@ -124,6 +124,13 @@ MODEL_NAMES = {
     "trellis2": "TRELLIS.2 image-to-3D",
     "trellis2_shape_vae": "TRELLIS.2 shape VAE",
     "trellis2_texture_vae": "TRELLIS.2 texture VAE",
+    "zimage_turbo": "Z-Image Turbo (6B, int8)",
+    "zimage_text": "Qwen3 4B text encoder (for Z-Image)",
+    "zimage_vae": "Z-Image VAE",
+    "cn_zimage": "ControlNet union for Z-Image Turbo (Alibaba PAI)",
+    "klein_4b": "FLUX.2 klein 4B image editing",
+    "klein_text": "Qwen3 4B text encoder (for FLUX.2 klein)",
+    "klein_vae": "FLUX.2 VAE",
     "dinov3_vitl": "DINOv3 ViT-L image encoder (Meta)",
 }
 

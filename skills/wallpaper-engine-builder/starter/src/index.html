@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wallpaper</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; }
+  #scene { display: block; width: 100vw; height: 100vh; }
+  #clock {
+    position: fixed; left: 5vw; top: 9vh; color: #eef2ff; opacity: .88;
+    font: 200 12vh/1 "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+    text-shadow: 0 0 4vh rgb(10 16 40 / .6);
+  }
+  #clock[hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="clock"></div>
+<!--scripts-->
+</body>
+</html>

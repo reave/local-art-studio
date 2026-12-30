@@ -180,7 +180,7 @@ def plan_levels(lay, layout_path, level_id=None, allow_no_art=False, guide_dir=N
         if level_id is None and is_roof_source(lay, lv) and len(chosen) > 1:
             plan.skipped.append(lv["id"])
             plan.notes.append(f"note: level {lv['id']} is a roof layer source, not a playable level; skipped "
-                              f"(its roofs are in the generic package's layers folder; --level {lv['id']} exports it)")
+                              f"(its roofs go in the layers folder of the foundry and generic packages; --level {lv['id']} exports it)")
             continue
         art = recorded_art(lay, layout_path, lv)
         if art is None:
@@ -374,14 +374,16 @@ def build_target(target: str, lay, layout_path, stage: Path, level_id, allow_no_
 
             artcommon.write_bytes_atomic(out / "ROLL20.md", roll20.instructions(lay, plan).encode("utf-8"))
     elif target == "foundry":
-        from . import foundry
+        from . import foundry, generic
 
+        placer = generic.Placer(out, Path(layout_path).resolve().parent)
         for la in plan.levels:
             stem = file_stem(lay, la.level["id"])
             ext = la.path.suffix.lower() or ".png"
             image_name = f"{stem}{ext}"
             shutil.copyfile(la.path, out / image_name)
-            notes += foundry.write_foundry(lay, image_name, la.level, out / f"{stem}.foundry-scene.json")
+            notes += foundry.write_foundry(lay, image_name, la.level, out / f"{stem}.foundry-scene.json",
+                                           place=lambda p: placer.place("layers", p))
     elif target == "generic":
         from . import generic
 

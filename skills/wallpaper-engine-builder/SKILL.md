@@ -9,7 +9,8 @@ Builds a Wallpaper Engine **web** wallpaper: one HTML page with a WebGL2 canvas,
 JavaScript listeners for settings, audio and media, and baked art layers animated in shaders. Distilled
 from a real multi-scene, audio-reactive project and a study of seven smooth Workshop wallpapers. Numbers, screen names, props and
 thresholds below are that project's: treat them as examples (one screen or several works) and measure
-your own desk. The skill teaches the engine and ships **no starter project**: you create it in Phase 3.
+your own desk. The skill teaches the engine and ships a small working
+project, `starter/`, to copy in Phase 3.
 Terms (stand cell, zOf, crossers, MRT, AGC, webPeakMB...) are defined in `references/glossary.md`.
 
 ## Platforms
@@ -148,7 +149,7 @@ audio mapping, performance budget, real-desk tests, verified/unverified table, o
 recommendation. Settle the art route early: code-drawn art read as "voxel"/vector next to painted
 references; generated painted plates and sprites read as art.
 
-**Create the project** (this skill ships no starter or template): a new git repo in a folder the user
+**Create the project** (copy `starter/` from this skill, or start empty): a new git repo in a folder the user
 picks, outside this skill's folder; move the setup sheet in as `docs/setup.md`. The guarded install
 (Phase 7) needs only this contract: a git repo; `npm run build` writes the wallpaper folder to `dist/`
 with `index.html` and `project.json` at its root; `npm run guard` runs every check and exits non-zero on

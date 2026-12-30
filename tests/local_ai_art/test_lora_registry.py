@@ -296,7 +296,7 @@ def test_repaint_job_builds_the_lora_graph(cli, models, tmp_path):
     submitted, _ = cli
     import numpy as np
     add(models, "hero")
-    a = ns(lora=["hero"], model="sdxl_base", prompt="paint it")
+    a = ns(lora=["hero"], model="sdxl_base", prompt="paint it", made_with=set())
     comfy._prepare_loras(a, CAT, "sdxl_base")
     (tmp_path / "w").mkdir()
     with pytest.raises(SystemExit, match="no image"):  # the fake submit returns nothing: the graph is what we look at

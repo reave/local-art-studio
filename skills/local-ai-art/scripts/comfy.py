@@ -144,6 +144,10 @@ def require_license(model_id, cfg, manifest):
 
 WEIGHTS_EXT = (".safetensors", ".sft", ".ckpt", ".pt", ".pth", ".bin", ".gguf")
 # Inputs of a LoRA node that name something else than its LoRA.
+LORA_TAG = re.compile(r"<(?:lora|lyco):([^:<>]+)", re.IGNORECASE)
+# ComfyUI's own prompt nodes: a <lora:...> tag there is only text. Custom prompt nodes load the file.
+CORE_PROMPT_NODES = {"CLIPTextEncode", "CLIPTextEncodeSDXL", "CLIPTextEncodeSDXLRefiner", "CLIPTextEncodeFlux",
+                     "CLIPTextEncodeSD3", "CLIPTextEncodeHunyuanDiT", "CLIPTextEncodeLumina2"}
 NOT_LORA_KEY = re.compile("ckpt|checkpoint|unet|vae|clip|control|diffusion", re.IGNORECASE)
 
 
@@ -179,11 +183,12 @@ def _input_strings(value, key=""):
 
 
 def _node_strings(wf):
-    """(class_type, key, string) for each node of an API-format workflow. Prompt nodes only hold text."""
+    """(class_type, key, string) for each node of an API-format workflow. ComfyUI's own prompt nodes only hold
+    text."""
     for node in wf.values():
         if isinstance(node, dict):
             ct = str(node.get("class_type", ""))
-            if not ct.startswith("CLIPTextEncode"):
+            if ct not in CORE_PROMPT_NODES:
                 for key, v in _input_strings(node.get("inputs") or {}):
                     yield ct, key, v
 
@@ -191,18 +196,53 @@ def _node_strings(wf):
 def models_in_workflow(wf, manifest):
     """Catalogue ids of the model files a workflow names in any node, matched by file name (or alias)."""
     by_file = {name.lower(): mid for name, mid in catalogue_file_names(manifest).items()}
+    for name, mid in list(by_file.items()):  # some custom loaders drop the extension
+        by_file.setdefault(os.path.splitext(name)[0], mid)
     return list(dict.fromkeys(by_file[f] for f in (_file_name(v).lower() for _, _, v in _node_strings(wf)) if f in by_file))
 
 
+def _loras_on_disk():
+    """File name without its extension -> path below models\\loras, for every weights file there. A name in two folders
+    keeps both paths."""
+    root = os.path.join(MODELS, "loras") if MODELS else ""
+    found = {}
+    for folder, _, names in os.walk(root) if root else ():
+        for n in sorted(names):
+            stem, ext = os.path.splitext(n)
+            if ext.lower() in WEIGHTS_EXT:
+                rel = os.path.relpath(os.path.join(folder, n), root).replace(os.sep, "/")
+                found.setdefault(stem.lower(), []).append(rel)
+    return found
+
+
+def _lora_paths(name, disk):
+    """The files below models\\loras a name can mean: with or without its folder and its extension."""
+    want = name.replace("\\", "/").strip("/").lower()
+    stem = want.rsplit("/", 1)[-1]
+    if stem.endswith(WEIGHTS_EXT):
+        stem = os.path.splitext(stem)[0]
+    near = [f for f in disk.get(stem, [])
+            if not want.endswith(WEIGHTS_EXT) or _file_name(f).lower() == _file_name(want)]
+    exact = [f for f in near if want in (f.lower(), os.path.splitext(f.lower())[0])]
+    return exact or near
+
+
 def loras_in_workflow(wf):
-    """The LoRA files a workflow names: a LoraLoader's lora_name, and in any other node a weights file under a key that
-    says lora, or in a node whose class says LoRA."""
-    found = []
+    """The LoRA files a workflow names: a LoraLoader's lora_name, a <lora:NAME:1> tag outside ComfyUI's own prompt
+    nodes, and in any other node a weights file under a key that says lora, or in a node whose class says LoRA.
+    A tag, or a name without its extension, is looked up in models\\loras; when it isn't there, a tag still counts
+    (as it is written) and a bare word does not."""
+    found, disk = [], None
     for ct, key, v in _node_strings(wf):
         core = ct.startswith("LoraLoader") and key == "lora_name"
         named = "lora" in key.lower() or ("lora" in ct.lower() and not NOT_LORA_KEY.search(key))
-        if (core or (named and v.lower().endswith(WEIGHTS_EXT))) and v not in found:
-            found.append(v)
+        tags = [t.strip() for t in LORA_TAG.findall(v)]
+        if tags or (named and not core and not v.lower().endswith(WEIGHTS_EXT)):
+            disk = _loras_on_disk() if disk is None else disk
+            files = [f for t in tags for f in _lora_paths(t, disk) or [t]] if tags else _lora_paths(v, disk)
+        else:
+            files = [v] if core or named else []
+        found += [f for f in files if f not in found]
     return found
 
 
@@ -707,6 +747,9 @@ def load_wf(name):
         return json.load(f)
 
 
+SOURCE_MODELS = {}  # staged input name -> the model files that made it, for the record in the result
+
+
 def stage_input(path):
     """Copy a local image into ComfyUI's input/claude/ and return the LoadImage name."""
     if not os.path.isfile(path):
@@ -715,6 +758,10 @@ def stage_input(path):
     os.makedirs(d, exist_ok=True)
     name = f"{uuid.uuid4().hex[:8]}_{os.path.basename(path)}"
     shutil.copy(path, os.path.join(d, name))
+    from lart_art import provenance
+    made = provenance.read(path)
+    if made:
+        SOURCE_MODELS[f"claude/{name}"] = made
     return f"claude/{name}"
 
 
@@ -730,9 +777,11 @@ def _in_queue(pid):
 def submit(wf, out_dir, label, front=False):
     """Queue a workflow (front=True: ahead of the queue), wait for it, copy its outputs into out_dir.
     Returns the copied paths."""
+    from lart_art import provenance
     t0 = time.time()
     try:
-        body = {"prompt": wf, "client_id": str(uuid.uuid4()), **({"front": True} if front else {})}
+        body = {"prompt": provenance.carry(wf, SOURCE_MODELS), "client_id": str(uuid.uuid4()),
+                **({"front": True} if front else {})}
         pid = call("/prompt", body, timeout=180)["prompt_id"]
     except urllib.error.HTTPError as e:
         sys.exit(f"ComfyUI rejected the workflow ({e.code}): {e.read().decode(errors='replace')[:1500]}")
@@ -791,21 +840,19 @@ GPU_APP_SKIP = (
 
 
 def parse_gpu_apps(text):
-    """Process names from the `Processes:` table of plain `nvidia-smi` output."""
-    apps, in_procs = [], False
-    for line in text.splitlines():
-        if "Processes:" in line:
-            in_procs = True
-        elif in_procs and line.startswith("|") and (" C " in line or " G " in line or "C+G" in line):
-            name = line.split()[-3] if len(line.split()) > 3 else line
-            apps.append(os.path.basename(name.strip("|").strip().replace("\\", "/")))
-    return sorted({a for a in apps if a and a not in GPU_APP_SKIP and not a.startswith("...")})
+    """Program names from `nvidia-smi --query-compute-apps=process_name` (one full path per line). A process that
+    nvidia-smi may not name shows as `[Insufficient Permissions]` or `[N/A]` and is left out."""
+    apps = {line.strip().replace("\\", "/").rsplit("/", 1)[-1] for line in text.splitlines()}
+    skip = {a.lower() for a in GPU_APP_SKIP}
+    return sorted(a for a in apps if a and not a.startswith("[") and a.lower() not in skip)
 
 
 def gpu_apps():
     """Other programs using the GPU (helps tell whether the user is gaming). [] if nvidia-smi fails."""
     try:
-        r = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=15)
+        # Not the plain table: it cuts long paths short, so a game with a long name would go unseen.
+        r = subprocess.run(["nvidia-smi", "--query-compute-apps=process_name", "--format=csv,noheader"],
+                           capture_output=True, text=True, timeout=15)
     except Exception:
         return []
     return parse_gpu_apps(r.stdout or "")
@@ -813,7 +860,7 @@ def gpu_apps():
 
 # Model folders `status` lists (the ones the installer's extra_model_paths.yaml maps and the catalogue uses).
 STATUS_FOLDERS = ("checkpoints", "diffusion_models", "loras", "text_encoders", "vae", "controlnet",
-                  "upscale_models", "background_removal", "clip_vision")
+                  "model_patches", "upscale_models", "background_removal", "clip_vision")
 
 
 def catalogue_status(manifest, models_dir):
@@ -933,6 +980,9 @@ def listen_warning(launch_args):
             "so other devices on the network can reach it. Remove --listen from launch_args to keep it on this PC.")
 
 
+CLOSED_PORT = "http://127.0.0.1:9"  # the discard port: nothing listens there, so a request fails at once
+
+
 def offline_args(cfg, comfy_dir):
     """["--offline"] when this ComfyUI knows the flag: its page then can't reach the internet and the paid partner nodes
     are not loaded. [] for an older ComfyUI (it would refuse to start), or with "offline": false in the profile."""
@@ -943,6 +993,19 @@ def offline_args(cfg, comfy_dir):
             return ["--offline"] if re.search(r"""["']--offline["']""", f.read()) else []
     except OSError:
         return []
+
+
+def offline_env(cfg, env):
+    """The environment ComfyUI starts with. Unless the profile says "offline": false, it also tells the Python side to
+    stay offline: Hugging Face libraries use local files only, and web requests that honour the proxy settings go to a
+    closed port. Code that opens its own connections is not stopped; only a firewall rule does that."""
+    env = dict(env)
+    if cfg.get("offline") is not False:
+        for k in [k for k in env if k.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")]:
+            del env[k]
+        env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", DO_NOT_TRACK="1",
+                   HTTP_PROXY=CLOSED_PORT, HTTPS_PROXY=CLOSED_PORT, NO_PROXY="127.0.0.1,localhost,::1")
+    return env
 
 
 def cmd_start(a):
@@ -960,7 +1023,8 @@ def cmd_start(a):
     os.makedirs(LOGS, exist_ok=True)
     err_log = os.path.join(LOGS, "comfyui.err.log")
     with open(os.path.join(LOGS, "comfyui.log"), "wb") as out, open(err_log, "wb") as err:
-        p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=err, close_fds=True,
+        p = subprocess.Popen(args, cwd=cwd, env=offline_env(CONFIG, os.environ), stdin=subprocess.DEVNULL, stdout=out,
+                             stderr=err, close_fds=True,
                              creationflags=0x00000008 | 0x00000200)  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     print(f"started ComfyUI (PID {p.pid}); waiting for {BASE} ...", flush=True)
     for _ in range(120):
@@ -1048,6 +1112,30 @@ def cmd_clean(a):
             print(f"could not delete {p}: {e}", file=sys.stderr)
     print(f"deleted {len(files) - failed} file(s)")
     if failed:
+        sys.exit(1)
+
+
+def cmd_verify(a):
+    """Check the model files on disk against the catalogue: size and SHA-256. Reads every byte, changes nothing."""
+    import fetch_models
+    manifest = load_manifest()
+    try:
+        entries = fetch_models.select(manifest, [g.strip() for g in a.groups.split(",") if g.strip()]) if a.groups \
+            else (manifest["models"],)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    here = [(m, p) for m in sum(entries, []) if m.get("dest") for p in [_model_file(manifest, m["id"], m["kind"])] if p]
+    print(f"{len(here)} model file(s), {sum(os.path.getsize(p) for _, p in here) / 1e9:.1f} GB to read", flush=True)
+    bad = 0
+    for m, p in here:
+        why = fetch_models.problem(p, m)
+        bad += bool(why)
+        state = f"BAD  {why}" if why else ("ok" if m.get("sha256") else "ok (size only: the catalogue has no SHA-256)")
+        print(f"{state}  {p}", flush=True)
+    if bad:
+        print(f"{bad} file(s) are not the ones the catalogue lists: damaged, or a different version. Nothing was "
+              "changed. To replace one, delete it and run the installer with its group.", file=sys.stderr)
         sys.exit(1)
 
 
@@ -1217,15 +1305,20 @@ def _check_builder_args(a, manifest, controls):
     """Fail on a bad --model / --control before anything is staged or submitted."""
     from lart_art import graphs
     try:
-        graphs.entry(manifest, a.model, "checkpoint")
-        for c in controls:
-            graphs.entry(manifest, c["model"], "controlnet")
-            if c.get("type"):
-                if c["model"] not in graphs.UNION_MODEL_IDS:
-                    raise ValueError(f"a ControlNet type only applies to the union model, not '{c['model']}'")
-                graphs.union_type(c["type"])
+        graphs.check_controls(manifest, a.model, controls)
     except ValueError as e:
         sys.exit(str(e))
+
+
+def _check_split_model(a, controls, manifest):
+    """For a model in several files (Z-Image): exit 2 when one is missing, and say when --negative does nothing."""
+    from lart_art import graphs
+    needs = graphs.parts(manifest, a.model)
+    if not needs:
+        return
+    _require_models(manifest, [a.model, *needs, *dict.fromkeys(c["model"] for c in controls)])
+    if a.negative and (a.cfg is None or a.cfg <= 1):
+        print(f"note: {a.model} ignores --negative; say what you want in the prompt instead", file=sys.stderr)
 
 
 def _prepare_loras(a, manifest, model):
@@ -1304,6 +1397,7 @@ def cmd_txt2img(a):
         _check_builder_args(a, manifest, controls)
     _prepare_loras(a, manifest, a.model)  # also the --commercial gate, which the bundled NoobAI workflow needs too
     _check_licenses(a, controls, manifest)  # before staging or submitting anything
+    _check_split_model(a, controls, manifest)
     require_up()
     w, h = (int(x) for x in a.size.lower().split("x"))
     if builder:
@@ -1331,6 +1425,7 @@ def cmd_img2img(a):
         _check_builder_args(a, manifest, controls)
     _prepare_loras(a, manifest, a.model)  # also the --commercial gate, which the bundled NoobAI workflow needs too
     _check_licenses(a, controls, manifest)  # before staging or submitting anything
+    _check_split_model(a, controls, manifest)
     require_up()
     staged = stage_input(a.image)
     if builder:
@@ -1412,6 +1507,45 @@ def cmd_upscale(a):
     submit(wf, a.out, a.name)
 
 
+MAX_EDIT_IMAGES = 4  # klein takes several references; more than this only dilutes them
+
+
+def cmd_edit(a):
+    """Change a picture by instruction ("make it night") with FLUX.2 klein. The first --image is edited, the others
+    are references the prompt can name (image 2, image 3)."""
+    from lart_art import graphs, provenance
+    manifest = load_manifest()
+    size = re.fullmatch(r"(\d+)x(\d+)", a.size.lower()) if a.size else None
+    if a.size and not size:
+        sys.exit(f"--size wants WIDTHxHEIGHT, got '{a.size}'")
+    try:
+        graphs.entry(manifest, a.model, "image_edit")
+    except ValueError as e:
+        sys.exit(str(e))
+    if len(a.image) > MAX_EDIT_IMAGES:
+        sys.exit(f"at most {MAX_EDIT_IMAGES} --image files (the one to edit, then references)")
+    for p in a.image:
+        _need_image(p)
+    if a.commercial:
+        # An edit is a new version of its pictures, so a restricted picture stays restricted.
+        names = [n for p in a.image for n in provenance.read(p)]
+        ids = models_in_workflow({"0": {"class_type": "record", "inputs": {"files": names}}}, manifest)
+        registry = _registry()
+        loras = [lo for lo in map(registry.for_file, names) if lo]
+        registry.check_commercial([("--commercial is set", lo) for lo in loras], "edit", "drop --commercial",
+                                  [("--commercial is set", m) for m in [a.model, *ids]], manifest)
+    require_license(a.model, CONFIG, manifest)
+    _require_models(manifest, [a.model, *graphs.parts(manifest, a.model)])
+    sizes = [image_size(p) for p in a.image]
+    size = tuple(snap16(int(v)) for v in size.groups()) if size else graphs.edit_size(sizes[0])
+    require_up()
+    staged = [(stage_input(p), s) for p, s in zip(a.image, sizes)]
+    for i in range(a.count):
+        wf = graphs.build_edit(a.model, a.prompt, staged, size, a.seed + i, steps=a.steps, catalogue=manifest)
+        check_workflow_licenses(wf, CONFIG, manifest)
+        submit(wf, a.out, a.name)
+
+
 def clean_cutout(rgba, inset=2):
     """Keep only the largest connected opaque region of a cut-out (plus a 2 px soft edge around it), then take
     the colour of the edge pixels from deeper inside (alpha.clean_edges). uint8 RGBA in, RGBA out; plain RGB is
@@ -1434,7 +1568,7 @@ def _clean_file(path):
     """Write <name>_clean.png next to a cut-out PNG; return its path."""
     import numpy as np
     from PIL import Image
-    from lart_art import alpha
+    from lart_art import alpha, provenance
     with Image.open(path) as im:
         arr = np.array(im.convert("RGBA"))
     try:
@@ -1442,7 +1576,7 @@ def _clean_file(path):
     except alpha.AlphaError as e:
         sys.exit(f"--clean: {e} ({path})")
     dst = os.path.splitext(path)[0] + "_clean.png"
-    Image.fromarray(cleaned).save(dst)
+    Image.fromarray(cleaned).save(dst, **provenance.save_args(provenance.read(path), dst))
     return dst
 
 
@@ -1793,7 +1927,7 @@ def _repaint_job(a, manifest, model, rgb, size, denoise, controls, label, work):
     and return the path of the repainted image. The queue's own output lines are kept off the terminal."""
     import contextlib, io
     from PIL import Image
-    from lart_art import graphs
+    from lart_art import graphs, provenance
     src = os.path.join(work, f"{label}_in.png")
     Image.fromarray(rgb).save(src)
     staged = stage_input(src)
@@ -1807,6 +1941,7 @@ def _repaint_job(a, manifest, model, rgb, size, denoise, controls, label, work):
     except ValueError as e:
         sys.exit(str(e))
     check_workflow_licenses(wf, CONFIG, manifest)
+    a.made_with.update(provenance.in_workflow(wf))
     with contextlib.redirect_stdout(io.StringIO()):
         outs = [p for p in submit(wf, work, label) if p.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
     if not outs:
@@ -1816,14 +1951,12 @@ def _repaint_job(a, manifest, model, rgb, size, denoise, controls, label, work):
 
 def _repaint_prepare(a, use):
     """Everything that can fail cheaply, before any staging or submitting: model, tone, boxes, licences, input."""
-    from lart_art import graphs, repaint
+    from lart_art import graphs, provenance, repaint
     manifest = load_manifest()
     a.model = a.model or _style_default(use)
     controls = [{"model": "cn_union", "type": "tile"}] if getattr(a, "control_tile", False) else []
     try:
-        graphs.entry(manifest, a.model, "checkpoint")
-        for c in controls:
-            graphs.entry(manifest, c["model"], "controlnet")
+        graphs.check_controls(manifest, a.model, controls)
         tone = repaint.parse_tone(a.tone) if a.tone else repaint.DEFAULT_TONE
         boxes = [repaint.parse_box(b) for b in (getattr(a, "keep", None) or [])]
     except ValueError as e:
@@ -1831,8 +1964,11 @@ def _repaint_prepare(a, use):
     _prepare_loras(a, manifest, a.model)
     a.guides = _repaint_guides(a, manifest)  # parsed and size-checked before any licence prompt
     _check_licenses(a, controls + a.guides, manifest)  # before staging or submitting anything
+    _check_split_model(a, controls + a.guides, manifest)
     _need_image(a.image)
     a.out = _repaint_out(a)  # before require_up and any staging
+    # The result is a new file, so it needs its own record: the source's and guides' models, then each job's.
+    a.made_with = {n for p in [a.image] + [g["image"] for g in a.guides] for n in provenance.read(p)}
     return manifest, controls, tone, boxes
 
 
@@ -1845,8 +1981,7 @@ def _repaint_guides(a, manifest):
     if not guides:
         return []
     try:
-        for g in guides:
-            graphs.entry(manifest, g["model"], "controlnet")
+        graphs.check_controls(manifest, a.model, guides)
     except ValueError as e:
         sys.exit(str(e))
     _need_image(a.image)
@@ -1887,7 +2022,7 @@ def cmd_repaint(a):
     """Repaint a big plate in overlapping tiles (img2img at a low denoise), feathered back together."""
     import tempfile
     from PIL import Image
-    from lart_art import repaint
+    from lart_art import provenance, repaint
     Image.MAX_IMAGE_PIXELS = None  # a big plate is the point; repaint.check_plate bounds the canvas itself
     manifest, controls, tone, boxes = _repaint_prepare(a, "repaint")
     with Image.open(a.image) as im:
@@ -1918,9 +2053,9 @@ def cmd_repaint(a):
                 guide_imgs.append({"image": gim.convert("RGB"), "nearest": g.get("type") == "segment"})
         res = repaint.repaint_plate(img, one, scale=a.scale, tile=a.tile, overlap=a.overlap, tone=tone, keep=boxes,
                                     keep_text=a.keep_text, on_tile=progress, guides=guide_imgs)
-    Image.fromarray(res["result"]).save(target)
+    Image.fromarray(res["result"]).save(target, **provenance.save_args(a.made_with, target))
     base = os.path.splitext(target)[0]
-    Image.fromarray(res["tiles"]).save(base + ".tiles.png")
+    Image.fromarray(res["tiles"]).save(base + ".tiles.png", **provenance.save_args(a.made_with, ".png"))
     if res["textmask"] is not None:
         Image.fromarray((res["textmask"].clip(0, 1) * 255).astype("uint8")).save(base + ".textmask.png")
     _guard_finish(a, target, out, companions=(".tiles.png", ".textmask.png"))
@@ -1932,7 +2067,7 @@ def cmd_repaint_sprite(a):
     import numpy as np
     import tempfile
     from PIL import Image
-    from lart_art import alpha
+    from lart_art import alpha, provenance
     manifest, controls, tone, _ = _repaint_prepare(a, "repaint-sprite")
     Image.MAX_IMAGE_PIXELS = None
     with Image.open(a.image) as im:
@@ -1959,7 +2094,8 @@ def cmd_repaint_sprite(a):
         rep = rep.resize((rep.width // 2, rep.height // 2), Image.LANCZOS)
     rep = rep.resize((w, h), Image.LANCZOS)
     rgba = np.dstack([np.asarray(rep), arr[..., 3]])
-    Image.fromarray(alpha.clean_edges(rgba, inset=2)).save(target, optimize=True)
+    Image.fromarray(alpha.clean_edges(rgba, inset=2)).save(target, optimize=True,
+                                                            **provenance.save_args(a.made_with, target))
     _guard_finish(a, target, out)
 
 
@@ -2632,6 +2768,10 @@ def main(argv=None):
     p.add_argument("--list", action="store_true", help="name every file, not just the totals")
     p.add_argument("--yes", action="store_true", help="delete them (only after the user saw the list and agreed)")
     p.set_defaults(fn=cmd_clean)
+
+    p = sp.add_parser("verify", help="check the installed model files' SHA-256 (slow, changes nothing)")
+    p.add_argument("--groups", help="comma list of catalogue groups (default: every group)")
+    p.set_defaults(fn=cmd_verify)
     p = sp.add_parser("stop", help="stop ComfyUI (refuses while jobs are running or queued)")
     p.add_argument("--force", action="store_true", help="stop even with jobs running or queued (they are lost)")
     p.set_defaults(fn=cmd_stop)
@@ -2703,6 +2843,17 @@ def main(argv=None):
     p.add_argument("--image", required=True)
     p.add_argument("--model", default="realesrgan_x4", help="catalogue upscale model id")
     p.set_defaults(fn=cmd_upscale)
+
+    p = sp.add_parser("edit", help="change a picture by instruction, such as 'make it night' (FLUX.2 klein)"); common(p)
+    p.add_argument("--image", required=True, action="append",
+                   help="the picture to edit; repeat it for reference pictures (the prompt calls them image 2, image 3)")
+    p.add_argument("--prompt", required=True, help="what to change, and what to keep")
+    p.add_argument("--model", default="klein_4b", help="catalogue edit model id")
+    p.add_argument("--size", default=None, help="WIDTHxHEIGHT (default: the picture's shape at about 1 megapixel)")
+    p.add_argument("--steps", type=int, default=4)
+    p.add_argument("--count", type=int, default=1)
+    p.add_argument("--commercial", action="store_true", help="refuse a restricted model or a picture made with one (exit 5)")
+    p.set_defaults(fn=cmd_edit)
 
     p = sp.add_parser("cutout", help="remove the background (BiRefNet) -> RGBA PNG"); common(p)
     p.add_argument("--image", required=True)

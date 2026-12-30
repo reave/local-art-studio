@@ -444,6 +444,7 @@ local_ai_art:
     loras: loras/
     clip_vision: clip_vision/
     controlnet: controlnet/
+    model_patches: model_patches/
     upscale_models: upscale_models/
     embeddings: embeddings/
     background_removal: background_removal/

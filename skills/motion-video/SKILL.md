@@ -83,7 +83,7 @@ For anything else (a title card, a split screen, text that moves with the music)
 
 - **Ask what the video is for** when the user hasn't said. If it will be sold, advertise something or go on a business channel, set `commercial` (or pass `--commercial`).
 - `new` and `render` read which models made each file from the record ComfyUI leaves in it. A commercial video with restricted art, such as a NoobAI-XL picture, stops with **exit code 5**, even when the user accepted that model's licence. Remake the art with a commercial-safe model (`txt2img --model sdxl_base --commercial`). Never get around it by re-saving the file or dropping `commercial`.
-- **The check can't see everything.** A picture saved again by another program (`repaint`, an image editor) and any music have no record. A commercial run lists those under `CHECK`: show the user that list and ask where each came from.
+- **The check can't see everything.** A picture saved again by an image editor, a `repaint` from 0.7.0 or earlier, and any music have no record. A commercial run lists those under `CHECK`: show the user that list and ask where each came from.
 - Music and fonts need their own licence. Don't add music the user didn't supply.
 - HyperFrames is Apache-2.0. GSAP, which moves the scenes, has its own no-charge licence.
 
