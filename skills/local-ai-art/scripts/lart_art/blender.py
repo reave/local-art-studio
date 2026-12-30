@@ -1,4 +1,4 @@
-"""Finding Blender and running a script inside it (stdlib only). Only `render-guides` needs it.
+"""Finding Blender and running a script inside it (stdlib only). Only `render-guides` and `render-shots` need it.
 
 The first of these that is set or found wins: `blender` in this skill's profile, `blender` in the tabletop-maps profile
 (that skill's setup can install one), `blender` on PATH, then the newest `Blender Foundation\\Blender <version>` folder

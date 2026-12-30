@@ -37,6 +37,8 @@ Commands
   make-pose-sheet --out P.png    Front / 3-4 / side / back OpenPose skeleton sheet for the OpenPose ControlNet.
   render-guides MODEL --out DIR  Depth, normal, line, clay and mask guides of a 3D model from up to five sides, with
                                  Blender on the CPU (exit 2 without Blender). Lists parts that seem to float.
+  render-shots SHOTS.json --out DIR   Anime-lit shots with camera moves from 3D models, one MP4 per shot, with Blender
+                                 (exit 2 without it). Look at --still first. Uses the GPU, not ComfyUI.
   check-guided --image P --mask M   IoU / fill / spill of a painted image against its guide silhouette.
   guard     check|approve|baseline PATH...   Asset guard: check files against artguard.json, record approvals.
   license   list | accept ID     Model licences: which need the user's OK, and record that OK.
@@ -2848,6 +2850,31 @@ def cmd_render_guides(a):
         print("output", f)
 
 
+def cmd_render_shots(a):
+    """Render the shots of a shot file with Blender; see lart_art.shots."""
+    from lart_art import blender, shots
+    try:
+        film = shots.load(a.shots)
+        if a.size:
+            film["size"] = shots._size(a.size, "--size")
+        if a.commercial:
+            film["commercial"] = True
+        if not 1 <= a.samples <= 1024 or not 0 < a.max_minutes <= 1440:
+            sys.exit("render-shots: --samples goes from 1 to 1024 and --max-minutes up to 1440")
+        files = shots.render(film, a.out, CONFIG, still=a.still, only=a.only or [], minutes=a.max_minutes,
+                             samples=a.samples, save_blend=a.save_blend, say=lambda s: print(s, flush=True))
+    except blender.BlenderMissing as e:
+        print(e, file=sys.stderr)
+        sys.exit(2)
+    except shots.LicenceError as e:
+        print(f"render-shots: {e}", file=sys.stderr)
+        sys.exit(5)
+    except (shots.ShotError, OSError) as e:
+        sys.exit(f"render-shots: {e}")
+    for f in files:
+        print("output", f)
+
+
 def cmd_check_guided(a):
     """Score a painted image against its guide silhouette; exit 1 when it does not pass."""
     import numpy as np
@@ -3175,6 +3202,18 @@ def main(argv=None):
     p.add_argument("--rotate", default="0,0,0", metavar="X,Y,Z",
                    help="turn the model by these degrees first, so its front points along +X and Z is up")
     p.set_defaults(fn=cmd_render_guides)
+
+    p = sp.add_parser("render-shots", help="anime-lit shots with camera moves from 3D models (needs Blender 5.0+)")
+    p.add_argument("shots", help="the shot file (references/cinematic.md)")
+    p.add_argument("--out", required=True, help="folder for the videos and scenes.json")
+    p.add_argument("--still", action="store_true", help="only the start, middle and end of each shot, and sheet.jpg")
+    p.add_argument("--only", action="append", metavar="NAME", help="render only this shot, repeatable")
+    p.add_argument("--size", help="WxH instead of the shot file's size")
+    p.add_argument("--samples", type=int, default=32, help="samples a pixel (default 32; 8 for a fast draft)")
+    p.add_argument("--max-minutes", type=float, default=60, help="stop a shot that would go past this (default 60)")
+    p.add_argument("--save-blend", action="store_true", help="also save each shot as a .blend to open in Blender")
+    p.add_argument("--commercial", action="store_true", help="refuse a VRM whose licence rules out commercial use")
+    p.set_defaults(fn=cmd_render_shots)
 
     p = sp.add_parser("check-guided", help="score a painted image against its guide silhouette (exit 1 on fail)")
     p.add_argument("--image", required=True, help="the painted image")
