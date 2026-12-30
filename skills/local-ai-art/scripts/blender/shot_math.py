@@ -1,14 +1,17 @@
 """Where the camera is during a shot. Plain Python, no bpy: render_shots.py uses it inside Blender, and the tests
 use it without. Lengths are metres, angles degrees, Z is up.
 
-A subject is {"base": (x, y, z) between its feet, "height": metres, "face": (x, y, z), "facing": degrees}. Facing 0 is
+A subject is {"base": (x, y, z) between its feet, "height": metres, "face": (x, y, z), "facing": degrees, "middle":
+(x, y, z), "size": metres from one corner of its box to the opposite one}. Facing 0 is
 -Y (where a glTF character looks after Blender imports it) and grows counter-clockwise seen from above.
 """
 import math
 
 SENSOR = 24.0        # mm, the height of a full-frame sensor: "lens" means the same field of view at any video shape
-# frame: (the height of the picture as a share of the subject's height, where it is centred, the same way)
-FRAMES = {"face": (0.24, None), "bust": (0.48, 0.80), "waist": (0.75, 0.70), "full": (1.25, 0.52), "wide": (2.6, 0.85)}
+# frame: (the height of the picture as a share of the subject's height, where it is centred, the same way).
+# `fit` shows all of it from any side, however long or flat it is, so it goes by the subject's "size" and "middle".
+FRAMES = {"face": (0.24, None), "bust": (0.48, 0.80), "waist": (0.75, 0.70), "full": (1.25, 0.52), "wide": (2.6, 0.85),
+          "fit": (None, None)}
 MOVES = ("static", "push", "pull", "orbit-left", "orbit-right", "crane-up", "crane-down", "truck-left", "truck-right",
          "handheld")
 
@@ -31,8 +34,14 @@ def camera(cam, subject, t):
         where, aim = _lerp(cam["from"], cam["to"], k), _lerp(cam["look_from"], cam["look_to"], k)
         return where, aim, math.dist(where, aim) * SENSOR / lens
     share, centre = FRAMES[cam["frame"]]
+    if cam["frame"] == "fit":
+        tall, aim = subject["height"], subject["middle"]
+        long = math.sqrt(max(subject["size"] ** 2 - tall ** 2, 0))
+        slope = math.radians(abs(cam["tilt"]))
+        share = 1.25 * max(long / cam.get("aspect", 1), tall * math.cos(slope) + long * math.sin(slope)) / tall
+    else:
+        aim = subject["face"] if centre is None else (*subject["base"][:2], subject["base"][2] + centre * subject["height"])
     shown = share * subject["height"]
-    aim = subject["face"] if centre is None else (*subject["base"][:2], subject["base"][2] + centre * subject["height"])
     dist, angle, tilt = shown * lens / SENSOR, cam["angle"], cam["tilt"]
     move, much = cam["move"], cam["amount"]
     side = lift = 0.0

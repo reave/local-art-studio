@@ -80,6 +80,8 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Paint from a pose sheet or a blockout's depth and line guides | `make-pose-sheet --out P.png`, then `txt2img`/`img2img --control cn_openpose=P.png:0.8:0.6` | `references/guided-3d.md` |
 | Turn a 3D model into depth, line, clay and mask guides, from five sides (needs Blender) | `render-guides MODEL.glb --out DIR [--views side,threequarter] [--rotate 0,0,90]` | `references/guided-3d.md` |
 | Film 3D models as anime-lit shots with camera moves (needs Blender 5.0+) | `render-shots SHOTS.json --out DIR --still`, then without `--still` | `references/cinematic.md` |
+| One prompt to a finished 3D film | `film new`, `film round`, `film judge`, `film finish` | `references/film-loop.md` |
+| 3D models from a script | `build-model SCRIPT.py --out DIR` | `references/film-loop.md` |
 | Check a painted view against its guide silhouette | `check-guided --image P --mask M` | `references/guided-3d.md` |
 | Image to 3D: a vertex-coloured, untextured GLB of about 700k faces | `image3d --image CUTOUT.png` | `references/guided-3d.md` |
 | Animate an image (one-shot clip) | `animate --image P --prompt "<motion>"` | `references/animation-recipes.md` |
