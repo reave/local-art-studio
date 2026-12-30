@@ -776,9 +776,9 @@ def _in_queue(pid):
     return any(pid in job for kind in ("queue_running", "queue_pending") for job in q.get(kind) or [])
 
 
-def submit(wf, out_dir, label, front=False, fresh=False):
+def submit(wf, out_dir, label, front=False, fresh=()):
     """Queue a workflow (front=True: ahead of the queue), wait for it, copy its outputs into out_dir.
-    fresh=True: exit when ComfyUI reused any earlier step instead of running it. Returns the copied paths."""
+    fresh: node ids that must really run; exit when ComfyUI reused an earlier result of one. Returns the copied paths."""
     from lart_art import provenance
     t0 = time.time()
     try:
@@ -811,7 +811,7 @@ def submit(wf, out_dir, label, front=False, fresh=False):
     if st.get("status_str") != "success":
         msgs = [m for m in st.get("messages", []) if m[0] == "execution_error"]
         sys.exit(f"generation failed: {json.dumps(msgs or st)[:1500]}")
-    if fresh and any(m[0] == "execution_cached" and m[1].get("nodes") for m in st.get("messages", [])):
+    if any(m[0] == "execution_cached" and set(fresh) & set(m[1].get("nodes") or []) for m in st.get("messages", [])):
         sys.exit("ComfyUI reused steps of an earlier run, so this was not a new render. Run the command again")
     os.makedirs(out_dir, exist_ok=True)
     copied = []
@@ -1943,7 +1943,8 @@ def _restage(wf, sources):
     staged, missing = {}, []
     for node in wf.values():
         for key, v in (node.get("inputs") or {}).items():
-            if not (isinstance(v, str) and v.startswith("claude/")):
+            # filename_prefix is where the result is saved ("claude/txt2img"), not a picture to read
+            if key == "filename_prefix" or not (isinstance(v, str) and v.startswith("claude/")):
                 continue
             if v not in staged and not os.path.isfile(os.path.join(COMFY, "input", *v.split("/"))):
                 own = re.sub(r"^[0-9a-f]{8}_", "", _file_name(v))  # stage_input puts 8 hex digits in front
@@ -1958,21 +1959,55 @@ def _restage(wf, sources):
 
 
 def pixel_difference(a, b):
-    """None when two pictures have the same size, mode and pixels, else what differs, in words."""
+    """None when two pictures have the same size, mode and pixels, else (share of pixels that differ, in words)."""
     import numpy as np
     from PIL import Image
     with Image.open(a) as x, Image.open(b) as y:
         if (x.size, x.mode) != (y.size, y.mode):
-            return f"{x.size[0]}x{x.size[1]} {x.mode} against {y.size[0]}x{y.size[1]} {y.mode}"
+            return 1.0, f"{x.size[0]}x{x.size[1]} {x.mode} against {y.size[0]}x{y.size[1]} {y.mode}"
         d = np.abs(np.asarray(x).astype(int) - np.asarray(y).astype(int))
     if not d.any():
         return None
-    changed = d.max(axis=2) if d.ndim == 3 else d
-    return f"{(changed > 0).mean():.2%} of pixels differ, by up to {d.max()} of 255"
+    share = float(((d.max(axis=2) if d.ndim == 3 else d) > 0).mean())
+    return share, f"{share:.2%} of pixels differ, by up to {d.max()} of 255"
+
+
+SEEDS = ("seed", "noise_seed")
+
+
+def _seeded(wf):
+    """Ids of the nodes that take a seed, and of every node that uses their result."""
+    found = {k for k, n in wf.items() if any(isinstance((n.get("inputs") or {}).get(s), int) for s in SEEDS)}
+    while True:
+        more = {k for k, n in wf.items() if k not in found and any(
+            isinstance(v, list) and v and str(v[0]) in found for v in (n.get("inputs") or {}).values())}
+        if not more:
+            return found
+        found |= more
+
+
+def _warm_up(wf, other_words):
+    """`wf` with another seed (and other words), shown instead of saved: running it loads the models without
+    leaving a result of `wf` itself in ComfyUI's cache."""
+    out = {}
+    for nid, node in wf.items():
+        inputs = dict(node.get("inputs") or {})
+        for key in SEEDS:
+            if isinstance(inputs.get(key), int):
+                inputs[key] = inputs[key] + 1 if inputs[key] < 2**63 else 0
+        if other_words and node["class_type"] == "CLIPTextEncode" and isinstance(inputs.get("text"), str):
+            inputs["text"] += ", warm-up"
+        out[nid] = {**node, "inputs": inputs}
+        if node["class_type"] == "SaveImage":
+            out[nid] = {"class_type": "PreviewImage", "inputs": {"images": inputs.get("images")}}
+    return out
 
 
 def cmd_repeat(a):
-    """Render a saved picture again from its own record and compare the two, pixel by pixel."""
+    """Render a saved picture again from its own record and compare the two, pixel by pixel. The same settings give a
+    slightly different picture when the models were just loaded than when they were already in use, and the record
+    doesn't say which it was, so each case is tried until one matches."""
+    import contextlib, io, tempfile
     _need_image(a.image)
     for p in a.source or []:
         _need_image(p)
@@ -1980,18 +2015,42 @@ def cmd_repeat(a):
     check_workflow_licenses(wf, CONFIG, load_manifest())
     require_up()
     _restage(wf, a.source or [])
-    cmd_free(a)  # also empties ComfyUI's cache: an unchanged graph would hand back the old file, not a new render
-    paths = [p for p in submit(wf, a.out, a.name or "repeat", fresh=True) if p.lower().endswith(".png")]
-    if not paths:
-        sys.exit("the job produced no picture to compare")
-    why = [pixel_difference(a.image, p) for p in paths]
-    if None in why:
-        print(f"identical: every pixel of {paths[why.index(None)]} matches {a.image}")
+    seeded = _seeded(wf)
+    tries = [("models just loaded", None, set(wf))]
+    if seeded:  # without a seed (an upscale, a cut-out) there is no other render to warm up with
+        tries += [("models already in use", False, seeded), ("models already in use, after another prompt", True, seeded)]
+    best = None
+    with tempfile.TemporaryDirectory(prefix="lart-repeat-") as work:
+        for n, (case, words, fresh) in enumerate(tries):
+            print(f"rendering again: {case} ...", flush=True)
+            with contextlib.redirect_stdout(io.StringIO()):  # submit's `output` lines name temporary copies
+                cmd_free(a)  # also empties ComfyUI's cache: an unchanged graph would hand back the old file
+                if words is not None:
+                    submit(_warm_up(wf, words), work, "")
+                paths = [p for p in submit(wf, os.path.join(work, str(n)), a.name or "repeat", fresh=fresh)
+                         if p.lower().endswith(".png")]
+            if not paths:
+                sys.exit("the job produced no picture to compare")
+            for p in paths:
+                diff = pixel_difference(a.image, p)
+                if best is None or diff is None or diff[0] < best[0]:
+                    best = (diff[0] if diff else 0.0, diff[1] if diff else None, case, p)
+                if diff is None:
+                    break
+            if best[1] is None:
+                break
+            print(f"  {best[1]}" if len(paths) == 1 and best[3] == paths[0] else "  no match", flush=True)
+        os.makedirs(a.out, exist_ok=True)
+        kept = os.path.join(a.out, os.path.basename(best[3]))
+        shutil.copy(best[3], kept)
+    print("output", kept)
+    if best[1] is None:
+        print(f"identical: every pixel of {kept} matches {a.image} ({best[2]})")
         return
-    sys.exit(f"NOT identical to {a.image}: {'; '.join(why)}. The settings were the same, so something under them "
-             "changed: a model or LoRA file replaced under the same name, a source picture, ComfyUI, PyTorch, the GPU "
-             "driver or the launch options. If nothing changed, the GPU maths itself varies between runs. "
-             "The original file is the only certain copy: keep it")
+    sys.exit(f"NOT identical to {a.image}: at best {best[1]} ({best[2]}). The settings were the same, so something under "
+             "them changed: a model or LoRA file replaced under the same name, a source picture, ComfyUI, PyTorch, the "
+             "GPU driver, the launch options or how the models sat in memory. The original file is the only certain "
+             "copy: keep it")
 
 
 # ---------------------------------------------------------------- repaint, repaint-sprite
