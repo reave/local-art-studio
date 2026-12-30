@@ -586,7 +586,11 @@ def main():
         got = place(m, job["frames"], job["out"])
         placed[m["name"]], clips[m["name"]] = got["subject"], got["clips"]
         kinds.append((got["objects"], not m["set"], m["materials"]))
-    subject = placed.get(cam_job["subject"]) or placed[job["models"][0]["name"]] if placed else None
+    wanted = cam_job["subject"]
+    if isinstance(wanted, list):
+        subject = shot_math.together([placed[n] for n in wanted])
+    else:
+        subject = placed.get(wanted) or placed[job["models"][0]["name"]] if placed else None
     if subject is None:
         pts = world_points(own)
         if not len(pts):

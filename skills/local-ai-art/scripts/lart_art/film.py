@@ -146,10 +146,19 @@ def _content(path):
 
     def numbers(i):
         a = accessors[i]
-        if "sparse" in a or "byteStride" in views[a["bufferView"]]:
+        n, kind = COUNT[a["type"]], NUMBER[a["componentType"]]
+        if "bufferView" not in a:                         # all zeros, but for the few that "sparse" lists: a face's expressions
+            x = np.zeros((a["count"], n), kind)
+        elif "byteStride" in views[a["bufferView"]]:
             raise KeyError("not worth following: the whole file counts instead")
-        n = COUNT[a["type"]]
-        return np.frombuffer(view(a["bufferView"]), NUMBER[a["componentType"]], a["count"] * n, a.get("byteOffset", 0)).reshape(-1, n)
+        else:
+            x = np.frombuffer(view(a["bufferView"]), kind, a["count"] * n, a.get("byteOffset", 0)).reshape(-1, n)
+        if "sparse" in a:
+            few, x = a["sparse"], x.copy()
+            at, by = few["indices"], few["values"]
+            where = np.frombuffer(view(at["bufferView"]), NUMBER[at["componentType"]], few["count"], at.get("byteOffset", 0))
+            x[where] = np.frombuffer(view(by["bufferView"]), kind, few["count"] * n, by.get("byteOffset", 0)).reshape(-1, n)
+        return x
 
     def digest(x):
         return hashlib.sha256(x if isinstance(x, bytes) else json.dumps(x, sort_keys=True).encode()).hexdigest()
@@ -241,6 +250,7 @@ def measure_stills(pngs, facts, subject):
     import numpy as np
     from PIL import Image
     bad, look = [], []
+    subjects = subject if isinstance(subject, list) else [subject]
     for p, when in zip(pngs, ("start", "middle", "end") if len(pngs) == 3 else ("start", "end")):
         with Image.open(p) as im:
             a = np.asarray(im.convert("L").resize((320, 180)), np.float32) / 255
@@ -250,11 +260,11 @@ def measure_stills(pngs, facts, subject):
             bad.append(f"{when}: burnt out, over a third of the picture is white")
     for name, views in (facts.get("in_view") or {}).items():
         shown = [v["share"] for v in views]
-        if name == subject and min(shown) < 0.05:
+        if name in subjects and min(shown) < 0.05:
             bad.append(f"the camera's subject, {name}, is out of the picture in {sum(s < 0.05 for s in shown)} of {len(shown)} frames")
         elif max(shown) == 0:
             look.append(f"{name} is never in the picture")
-        elif name == subject and max(v["height"] for v in views) < 0.05 and max(v["width"] for v in views) < 0.05:
+        elif name in subjects and max(v["height"] for v in views) < 0.05 and max(v["width"] for v in views) < 0.05:
             look.append(f"{name} is tiny: under a twentieth of the picture")
     return bad, look
 
