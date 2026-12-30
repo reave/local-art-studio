@@ -31,6 +31,8 @@ Commands
                                  --colors N, --strict). The grid is checked by a round trip. No GPU.
   pixel-export FRAMES_DIR --out DIR   Pixel-art frames -> MP4, GIF, still and sheet, enlarged by whole numbers
                                  only (--fps, --scale N or --size WxH, --bg RRGGBB). No GPU.
+  layer-start / layer-shot       A character on green, then her clip over one fixed painting of the set, so the
+                                 background can't change during the shot. No GPU.
   cut-cycle / loop-repick / repaint / repaint-sprite   take --guard [--accept "why"]: the result is checked
                                  before it may replace the kept file (see `guard`).
   batch     JOBS.json --out DIR --manifest M.json   Many images from a jobs file; every model's licence is checked
@@ -1847,9 +1849,13 @@ def read_frames(path):
     return [f.to_ndarray(format="rgb24") for f in av.open(path).decode(video=0)]
 
 
-def write_frames(path, frames, fps=16, crf="18"):
+def write_frames(path, frames, fps=16, crf="18", made_with=()):
+    """uint8 RGB frames -> H.264 MP4. `made_with` (model file names) is recorded in the file, so that a commercial
+    video can still refuse it (see provenance)."""
     import av
     c = av.open(path, "w")
+    if made_with:
+        c.metadata["comment"] = json.dumps(sorted(made_with))
     s = c.add_stream("libx264", rate=fps)
     s.width, s.height, s.pix_fmt = frames[0].shape[1], frames[0].shape[0], "yuv420p"
     s.options = {"crf": crf, "preset": "slow"}
@@ -2360,6 +2366,83 @@ def cmd_cut_cycle(a):
                  dict(cells=a.cells, height=a.height, min_cycle=a.min_cycle, skip=a.skip,
                       stand_clip=os.path.abspath(a.stand_clip) if a.stand_clip else None))
     _guard_finish(a, out, final)
+
+
+# ---------------------------------------------------------------- layer-start, layer-shot
+def _pair(text):
+    m = re.fullmatch(r"(\d+)x(\d+)", text.lower())
+    if not m:
+        sys.exit(f"--size wants WIDTHxHEIGHT, got '{text}'")
+    w, h = (snap16(int(v)) for v in m.groups())
+    return w, h
+
+
+def cmd_layer_start(a):
+    """A cut-out character on flat green: the start picture for the moving layer of a layered shot."""
+    import numpy as np
+    from PIL import Image
+    from lart_art import layers, provenance
+    _need_image(a.image)
+    size = _pair(a.size)
+    if not a.out.lower().endswith(".png"):
+        sys.exit("--out must be a .png file")
+    if not 0.1 <= a.fill <= 1:
+        sys.exit("--fill must be between 0.1 and 1")
+    with Image.open(a.image) as im:
+        rgba = np.array(im.convert("RGBA"))
+    try:
+        out = layers.start_picture(rgba, size, a.fill)
+    except layers.LayerError as e:
+        sys.exit(f"{a.image}: {e}")
+    cut = layers.cut_off(rgba)
+    if cut:
+        print(f"WARNING: the figure runs off the {' and '.join(cut)} of {os.path.basename(a.image)}; that cut will show. "
+              "Use a picture with room around the figure, or crop the start picture so the cut sits on its edge",
+              file=sys.stderr)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    Image.fromarray(out).save(a.out, **provenance.save_args(provenance.read(a.image), a.out))
+    print("output", a.out)
+
+
+def cmd_layer_shot(a):
+    """A character clip on green over one still painting of the set. The set is the same pixels in every frame."""
+    import av
+    import numpy as np
+    from PIL import Image
+    from lart_art import layers, provenance
+    _need_image(a.set)
+    if not a.out.lower().endswith(".mp4"):
+        sys.exit("--out must be a .mp4 file")
+    if os.path.abspath(a.out) == os.path.abspath(a.clip):
+        sys.exit("--out is the clip itself; pick another name")
+    if not 0 <= a.blur <= 50:
+        sys.exit("--blur must be between 0 and 50")
+    if not 0 <= a.wrap <= 1:
+        sys.exit("--wrap must be between 0 and 1")
+    if not 1 <= a.zoom <= 4:
+        sys.exit("--zoom must be between 1 and 4")
+    try:
+        at = tuple(float(v) for v in a.at.split(","))
+    except ValueError:
+        at = ()
+    if len(at) != 2 or not all(0 <= v <= 1 for v in at):
+        sys.exit(f"--at wants two numbers from 0 to 1, such as 0.2,0.5, got '{a.at}'")
+    frames = _clip_frames(a.clip)
+    if not frames:
+        sys.exit(f"{a.clip} has no frames")
+    with av.open(a.clip) as f:
+        fps = f.streams.video[0].average_rate or 16
+    with Image.open(a.set) as im:
+        plate = np.array(im.convert("RGB"))
+    try:
+        out = list(layers.compose(frames, plate, a.blur, a.wrap, a.zoom, at))
+    except layers.LayerError as e:
+        sys.exit(f"{a.clip}: {e}")
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    made = {*provenance.read(a.clip), *provenance.read(a.set)}
+    write_frames(a.out, out, fps, crf="14", made_with=made)
+    print("output", a.out)
+    print(f"{len(out)} frames over {os.path.basename(a.set)}; look at the figure's edges and light before using it")
 
 
 # ---------------------------------------------------------------- pixelate
@@ -3235,6 +3318,24 @@ def main(argv=None):
     _lora_args(p)
     _guard_args(p)
     p.set_defaults(fn=cmd_repaint_sprite)
+
+    p = sp.add_parser("layer-start", help="cut-out character -> start picture on flat green, for layer-shot (no GPU)")
+    p.add_argument("--image", required=True, help="a cut-out (RGBA PNG from cutout --clean)")
+    p.add_argument("--out", required=True, help="the .png to write; animate it with --large")
+    p.add_argument("--size", default="1344x768", help="WIDTHxHEIGHT of the shot (default 1344x768)")
+    p.add_argument("--fill", type=float, default=0.9, help="how much of the frame the figure may fill (default 0.9)")
+    p.set_defaults(fn=cmd_layer_start)
+
+    p = sp.add_parser("layer-shot", help="character clip on green over one fixed painting of the set (no GPU)")
+    p.add_argument("clip", metavar="CLIP", help="the character animated alone on flat green")
+    p.add_argument("--set", required=True, help="the still painting of the set; it fills the frame")
+    p.add_argument("--out", required=True, help="the .mp4 to write")
+    p.add_argument("--blur", type=float, default=0.0, help="soften the set by this many pixels (default 0)")
+    p.add_argument("--zoom", type=float, default=1.0, help="enlarge the set, 1 to 4 (default 1)")
+    p.add_argument("--at", default="0.5,0.5", metavar="X,Y",
+                   help="which part of an enlarged or wider set to show: 0,0 top left, 1,1 bottom right (default 0.5,0.5)")
+    p.add_argument("--wrap", type=float, default=0.35, help="how much of the set's light falls on the figure's edges, 0-1 (default 0.35)")
+    p.set_defaults(fn=cmd_layer_shot)
 
     p = sp.add_parser("cut-cycle", help="walk clip over flat green -> sprite strip (STRIP.png + STRIP.map.json)")
     p.add_argument("clip", metavar="CLIP_OR_DIR", help="the clip, or a folder of frames")
