@@ -4,6 +4,8 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 ## Unreleased
 
+**local-ai-art, new:** `repeat PICTURE.png` renders a saved picture again from the record inside it and compares every pixel with the original (exit 1 when they differ). It needs the source pictures too, if there were any, and doesn't cover clips or repaint results. An exact match can't be promised after a change of model file, ComfyUI, PyTorch, driver or GPU, so keep the original file.
+
 **tabletop-maps, docs:** the Foundry export has now been imported into a real Foundry 14.371 (roof, clip, doors, sight and light all worked), and the guide covers what to do after importing.
 
 ## 0.8.0 (2026-12-29)

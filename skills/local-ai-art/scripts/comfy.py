@@ -19,6 +19,8 @@ Commands
   image3d   --image P            Image -> GLB with TRELLIS.2 (cuts out first unless the image has alpha).
                                  Needs the hand-placed DINOv3 encoder (exit 7), 24 GB video memory (exit 3).
   run       WORKFLOW.json        Any API-format workflow; --set NODE.INPUT=JSON, --upload NODE.INPUT=FILE.
+  repeat    PICTURE.png          Render a saved picture again from the record inside it, then compare every pixel with
+                                 the original (exit 1 when they differ). Not for clips or repaint results.
   polish-loop VIDEO              Drop the duplicate last frame and blend the tail into frame 0.
   inspect   VIDEO                Frame strip JPG + motion / loop-seam numbers (lets you "see" a video).
   sheet     IMG... --out F.jpg   Labelled contact sheet of images.
@@ -774,9 +776,9 @@ def _in_queue(pid):
     return any(pid in job for kind in ("queue_running", "queue_pending") for job in q.get(kind) or [])
 
 
-def submit(wf, out_dir, label, front=False):
+def submit(wf, out_dir, label, front=False, fresh=False):
     """Queue a workflow (front=True: ahead of the queue), wait for it, copy its outputs into out_dir.
-    Returns the copied paths."""
+    fresh=True: exit when ComfyUI reused any earlier step instead of running it. Returns the copied paths."""
     from lart_art import provenance
     t0 = time.time()
     try:
@@ -809,6 +811,8 @@ def submit(wf, out_dir, label, front=False):
     if st.get("status_str") != "success":
         msgs = [m for m in st.get("messages", []) if m[0] == "execution_error"]
         sys.exit(f"generation failed: {json.dumps(msgs or st)[:1500]}")
+    if fresh and any(m[0] == "execution_cached" and m[1].get("nodes") for m in st.get("messages", [])):
+        sys.exit("ComfyUI reused steps of an earlier run, so this was not a new render. Run the command again")
     os.makedirs(out_dir, exist_ok=True)
     copied = []
     for out in h[pid]["outputs"].values():
@@ -1096,7 +1100,8 @@ def cmd_clean(a):
         print("nothing to clean")
         return
     if not a.yes:
-        print("nothing deleted. A result whose copy was since moved or deleted exists only here. "
+        print("nothing deleted. A result whose copy was since moved or deleted exists only here, "
+              "and `repeat` then needs the source pictures given again. "
               "To delete these files: comfy clean --yes")
         return
     if is_up():
@@ -1914,6 +1919,79 @@ def cmd_run(a):
         nid, inp = key.split(".", 1)
         wf[nid]["inputs"][inp] = stage_input(fp)
     submit(wf, a.out, a.name)
+
+
+# ---------------------------------------------------------------- repeat
+def saved_graph(path):
+    """The ComfyUI graph recorded in a picture; exits when there is none (a clip, a repaint, an edited copy)."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            wf = json.loads(im.info.get("prompt") or "null")
+    except (OSError, ValueError):
+        wf = None
+    if not (isinstance(wf, dict) and wf and all(isinstance(n, dict) and "class_type" in n for n in wf.values())):
+        sys.exit(f"{path} holds no ComfyUI record, so it can't be rendered again. Only pictures straight from ComfyUI "
+                 "have one: not clips, repaint results, cleaned cut-outs or copies saved by another program")
+    return wf
+
+
+def _restage(wf, sources):
+    """Point the graph at its source pictures: the copies still in ComfyUI's input folder, else the files in
+    `sources` with the same name. Exits, naming them, when one is in neither place."""
+    given = {os.path.basename(p): p for p in sources}
+    staged, missing = {}, []
+    for node in wf.values():
+        for key, v in (node.get("inputs") or {}).items():
+            if not (isinstance(v, str) and v.startswith("claude/")):
+                continue
+            if v not in staged and not os.path.isfile(os.path.join(COMFY, "input", *v.split("/"))):
+                own = re.sub(r"^[0-9a-f]{8}_", "", _file_name(v))  # stage_input puts 8 hex digits in front
+                if own not in given:
+                    missing.append(own)
+                    continue
+                staged[v] = stage_input(given[own])
+            node["inputs"][key] = staged.get(v, v)
+    if missing:
+        sys.exit(f"the picture was made from {', '.join(dict.fromkeys(missing))}, and ComfyUI's copy is gone "
+                 "(`clean` deletes them). Give the original with --source FILE")
+
+
+def pixel_difference(a, b):
+    """None when two pictures have the same size, mode and pixels, else what differs, in words."""
+    import numpy as np
+    from PIL import Image
+    with Image.open(a) as x, Image.open(b) as y:
+        if (x.size, x.mode) != (y.size, y.mode):
+            return f"{x.size[0]}x{x.size[1]} {x.mode} against {y.size[0]}x{y.size[1]} {y.mode}"
+        d = np.abs(np.asarray(x).astype(int) - np.asarray(y).astype(int))
+    if not d.any():
+        return None
+    changed = d.max(axis=2) if d.ndim == 3 else d
+    return f"{(changed > 0).mean():.2%} of pixels differ, by up to {d.max()} of 255"
+
+
+def cmd_repeat(a):
+    """Render a saved picture again from its own record and compare the two, pixel by pixel."""
+    _need_image(a.image)
+    for p in a.source or []:
+        _need_image(p)
+    wf = saved_graph(a.image)
+    check_workflow_licenses(wf, CONFIG, load_manifest())
+    require_up()
+    _restage(wf, a.source or [])
+    cmd_free(a)  # also empties ComfyUI's cache: an unchanged graph would hand back the old file, not a new render
+    paths = [p for p in submit(wf, a.out, a.name or "repeat", fresh=True) if p.lower().endswith(".png")]
+    if not paths:
+        sys.exit("the job produced no picture to compare")
+    why = [pixel_difference(a.image, p) for p in paths]
+    if None in why:
+        print(f"identical: every pixel of {paths[why.index(None)]} matches {a.image}")
+        return
+    sys.exit(f"NOT identical to {a.image}: {'; '.join(why)}. The settings were the same, so something under them "
+             "changed: a model or LoRA file replaced under the same name, a source picture, ComfyUI, PyTorch, the GPU "
+             "driver or the launch options. If nothing changed, the GPU maths itself varies between runs. "
+             "The original file is the only certain copy: keep it")
 
 
 # ---------------------------------------------------------------- repaint, repaint-sprite
@@ -2981,6 +3059,14 @@ def main(argv=None):
     p.add_argument("--set", action="append", help="NODE.INPUT=VALUE (JSON or bare string)")
     p.add_argument("--upload", action="append", help="NODE.INPUT=local-image-path (staged into ComfyUI input)")
     p.set_defaults(fn=cmd_run)
+
+    p = sp.add_parser("repeat", help="render a saved picture again from its own record and check that every pixel matches")
+    p.add_argument("image", metavar="PICTURE.png", help="a picture ComfyUI saved")
+    p.add_argument("--source", action="append", metavar="FILE",
+                   help="a source or guide picture it was made from, when ComfyUI's copy is gone; repeatable, same file name")
+    p.add_argument("--out", default=_FROM_PROFILE, help="folder for the new render (default: the stack's outputs folder)")
+    p.add_argument("--name", default="", help="filename prefix for the new render (default: repeat)")
+    p.set_defaults(fn=cmd_repeat)
 
     p = sp.add_parser("polish-loop")
     p.add_argument("video"); p.add_argument("--out", help="file or folder")
