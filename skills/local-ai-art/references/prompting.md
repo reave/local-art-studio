@@ -79,7 +79,7 @@ Tips:
 - AnimeGen: the script prefixes "Japanese anime style." (its model card recommends it). Negative "3d, cg, photo" matters more for it.
 - Camera: "Static camera." is appended by default. For a slow push-in use `--no-static-camera` and say "the camera slowly pushes in".
 
-Sizes: default keeps the source aspect at ~720x720 worth of pixels (e.g. 576x896 portrait). Bigger (`--area 1040000` ≈ 1024x1024) roughly doubles time. `--frames 81` = 5 s at 16 fps; `--frames 121` ≈ 7.5 s (more drift risk).
+Sizes: default keeps the source aspect at ~720x720 worth of pixels (e.g. 576x896 portrait). For a finished shot use `--large` (`--area 1040000`, 1344x768 in widescreen): in a side-by-side of one shot, armor and eyes held steadier, for 147 s instead of 107 s and a 30 GB memory peak on a 32 GB card. `--frames 81` = 5 s at 16 fps; `--frames 121` ≈ 7.5 s (more drift risk).
 
 ## Reading the `inspect` numbers
 

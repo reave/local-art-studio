@@ -4,6 +4,10 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 ## Unreleased
 
+**local-ai-art, new:**
+- `animate --large` makes clips at about twice the default pixels (1344x768 in widescreen), for finished shots.
+- `upscale-video` upscales and sharpens a finished clip to 1080p or more with SeedVR2. It is optional and needs the `video_upscale` group (8.7 GB, Apache-2.0). It doesn't mend a face that drifts.
+
 **local-ai-art, fixed:** `run` no longer crashes after a finished job when the workflow loads a video. It tried to copy the source clip as if it were a result.
 
 **tabletop-maps, docs:** the Foundry export has now been imported into a real Foundry 14.371 (roof, clip, doors, sight and light all worked), and the guide covers what to do after importing.
