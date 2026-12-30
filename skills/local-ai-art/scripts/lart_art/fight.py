@@ -17,6 +17,7 @@ from .retarget import FPS, RetargetError, mul, turn, unit
 BLEND = 0.15                 # seconds from one move to the next
 NEAR = 0.05                  # metres: a blow this close to the body lands
 DEEP = 0.12                  # metres: a limb this far inside the body goes through it
+GLIDE = 0.04                 # metres: a foot that has to go further than this from one move to the next takes a step
 WIDE = 0.07                  # metres round the fist or the foot where the body is looked for
 FINGERS = [f + p for f in ("Thumb", "Index", "Middle", "Ring", "Little") for p in ("Metacarpal", "Proximal", "Intermediate", "Distal")]
 LIMBS = {side + part: [side + b for b in bones] for side in ("left", "right")
@@ -120,8 +121,8 @@ class Fighter:
         _need(reach.max() > 0.1, f"{name} doesn't strike with {limb}: it never reaches forward. Use \"at\" instead of \"lands\"")
         return limb, int(np.argmax(reach >= 0.98 * reach.max())) / FPS
 
-    def perform(self, beats, seconds):
-        """(rotations, hips, [(start, limb or None, seconds it lands)]) of a whole shot."""
+    def perform(self, beats, seconds, hits=()):
+        """(rotations, hips, [(start, limb or None, seconds it lands)]) of a whole shot. hits: when blows land in it."""
         frames = round(seconds * FPS) + 1
         plan = []
         for b in beats:
@@ -134,10 +135,11 @@ class Fighter:
         plan.sort(key=lambda p: p[0])
         now = np.arange(frames) / FPS
         rots = hips = None
-        for start, c, *_ in plan:
+        for start, c, limb, *_ in plan:
+            once = limb or any(abs(start - h) <= 0.15 for h in hits)       # nobody kicks or flinches a second time by itself
             n = c["facts"]["frames"]
             i = np.round((now - start) * FPS).astype(int)
-            i = i % (n - 1) if c["loops"] and n > 1 else np.clip(i, 0, n - 1)
+            i = i % (n - 1) if c["loops"] and n > 1 and not once else np.clip(i, 0, n - 1)
             if rots is None:
                 rots, hips = {k: q[i] for k, q in c["rots"].items()}, c["hips"][i].copy()
                 continue
@@ -148,7 +150,47 @@ class Fighter:
                 b = np.where((rots[k] * b).sum(-1, keepdims=True) < 0, -b, b)
                 rots[k] = unit(rots[k] * (1 - w) + b * w)
             hips = hips * (1 - w) + c["hips"][i] * w
+        self.step(rots, hips, now, [p[0] for p in plan[1:]])
         return rots, hips, [(s, limb, lands, name) for s, _, limb, lands, name in plan]
+
+    def step(self, rots, hips, now, starts):
+        """Lift a foot that stands elsewhere in the next move, so that it steps there instead of gliding."""
+        rig, b = self.rig, self.rig.bones
+        turned, pos, size = self.pose(rots, hips)
+        ground = rig.rest()[1]
+        for side in ("left", "right"):
+            hip, knee, foot = (b[side + x] for x in ("UpperLeg", "LowerLeg", "Foot"))
+            up = np.zeros(len(now))
+            for start in starts:
+                i, j = (int(np.clip(round(s * FPS), 0, len(now) - 1)) for s in (start, start + BLEND))
+                far = np.linalg.norm((pos[j, foot] - pos[i, foot]) * [1, 0, 1])
+                if far > GLIDE and max(pos[i, foot, 1], pos[j, foot, 1]) < ground[foot, 1] + 0.05:
+                    up = np.maximum(up, min(far / 2, 0.1) * np.sin(np.pi * np.clip((now - start) / BLEND, 0, 1)))
+            if not up.any():
+                continue
+            root, mid, end = pos[:, hip], pos[:, knee], pos[:, foot]
+            want = end + up[:, None] * [0, 1, 0]
+            one, two = (np.linalg.norm(ground[q] - ground[p]) for p, q in ((hip, knee), (knee, foot)))
+            line = want - root
+            d = np.clip(np.linalg.norm(line, axis=-1, keepdims=True), abs(one - two) * 1.001, (one + two) * 0.9995)
+            line = unit(line)
+            ahead = pos[:, b[side + "Toes"]] - end if side + "Toes" in b else turn(self.front, [0, 0, 1.0])
+            out = mid - root + 0.05 * unit(ahead * [1, 0, 1])                    # a straight leg bends to the front of its foot
+            out = unit(out - (out * line).sum(-1, keepdims=True) * line)
+            along = (one ** 2 + d ** 2 - two ** 2) / (2 * d)
+            new = root + line * along + out * np.sqrt(np.maximum(one ** 2 - along ** 2, 0))
+            a, c = rt.between(mid - root, new - root), rt.between(end - mid, root + line * d - new)
+            moved = up > 0
+
+            def own(node, before, after):                      # its turn beside its parent, which `before` has turned already
+                p = rig.parent[node]
+                q = mul(rt.inv(mul(before, turned[:, p])), after)
+                rots[node] = np.where(moved[:, None], q, rots.get(node, rig.r[node]))
+
+            still = np.broadcast_to([0, 0, 0, 1.0], a.shape)
+            own(hip, still, mul(a, turned[:, hip]))
+            own(knee, a, mul(c, turned[:, knee]))
+            own(foot, c, turned[:, foot])                       # the sole stays level
 
     def shifted(self, hips, side, back):
         """The hips after stepping `side` to the left and `back` away from the other one."""
@@ -178,7 +220,7 @@ def _tip(points):
 def stage(shot, fighters):
     """One shot: ({name: (rotations, hips)}, facts, failures, things to look at)."""
     names = list(fighters)
-    acts = {n: f.perform(shot[n], shot["seconds"]) for n, f in fighters.items()}
+    acts = {n: f.perform(shot[n], shot["seconds"], [h["at"] for h in shot["hits"]]) for n, f in fighters.items()}
     poses = {n: fighters[n].pose(*acts[n][:2]) for n in names}
     bad, look, facts = [], [], {"hits": []}
 

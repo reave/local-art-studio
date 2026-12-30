@@ -230,6 +230,45 @@ def test_a_clip_that_jumps_is_named_in_a_fight_too(tmp_path, monkeypatch):
     assert any(s.startswith("LOOK ann, jab: a joint jumps 30 cm at 0.4 s") for s in said), said
 
 
+def test_a_blow_and_the_reaction_to_it_play_once(tmp_path):
+    f = fight.load(write_fight(tmp_path, {"hits": [HIT]}))
+    m = rt.Rig(f["moves"])
+    who = fight.Fighter("ann", f["fighters"]["ann"], m, "fist")
+    jab = who.clip("jab")
+    assert jab["loops"] and jab["facts"]["frames"] < 60
+    arm = who.rig.bones["rightUpperArm"]
+
+    def swing(beats, hits=()):
+        r = who.perform(beats, 4, hits)[0][arm]
+        return np.abs((r[-60:] * r[-1]).sum(-1)).min()       # 1 when the arm stays where it is to the end
+
+    assert swing([{"clip": "jab", "lands": 0.9}]) > 0.9999
+    assert swing([{"clip": "jab", "at": 0.9}], [0.9]) > 0.9999
+    assert swing([{"clip": "jab", "at": 0.9}]) < 0.99
+
+
+def test_a_foot_that_stands_elsewhere_in_the_next_move_steps_there(tmp_path):
+    f = fight.load(write_fight(tmp_path, {}))
+    who = fight.Fighter("ann", f["fighters"]["ann"], rt.Rig(f["moves"]), "fist")
+    b = who.rig.bones
+    n = 31
+    now = np.arange(n) / fight.FPS
+    rots = {b[s + x]: np.tile(who.rig.r[b[s + x]], (n, 1)) for s in ("left", "right") for x in ("UpperLeg", "LowerLeg", "Foot")}
+    w = np.clip((now - 0.5) / fight.BLEND, 0, 1)[:, None]
+    hips = who.rig.t[b["hips"]] + w * [0, 0, 0.3]             # both feet go 30 cm forward in one blend
+    before = who.pose(rots, hips)[1][:, b["leftFoot"]]
+    who.step(rots, hips, now, [0.5])
+    turned, pos, _ = who.pose(rots, hips)
+    after = pos[:, b["leftFoot"]]
+    assert 0.06 < (after - before)[:, 1].max() <= 0.1
+    assert np.abs((after - before)[:, [0, 2]]).max() < 0.01   # it still goes to the same place
+    assert np.allclose(after[[0, 14, -1]], before[[0, 14, -1]], atol=1e-3)
+    level = np.abs((turned[:, b["leftFoot"]] * turned[0, b["leftFoot"]]).sum(-1))
+    assert level.min() > 0.9999
+    front = pos[:, b["leftLowerLeg"], 2] - (pos[:, b["leftUpperLeg"], 2] + after[:, 2]) / 2
+    assert front.min() > -0.01                                # and the knee bends forward
+
+
 def test_moves_blend_without_a_jump(tmp_path):
     files, _ = fight.build(write_fight(tmp_path, {"hits": [HIT]}), tmp_path / "out", say=lambda s: None)
     for f in files:
