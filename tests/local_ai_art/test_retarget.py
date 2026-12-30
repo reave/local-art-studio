@@ -209,6 +209,27 @@ def test_a_miss_and_a_limb_that_goes_through_fail(tmp_path):
         fight.build(write_fight(tmp_path, {"hits": [{**HIT, "on": "legs"}]}), tmp_path / "low", say=lambda s: None)
 
 
+def test_no_file_of_theirs_is_overwritten(tmp_path):
+    path = write_fight(tmp_path, {"hits": [HIT]}, fighters={"ann": "bea.vrm", "bea": "ann.vrm"})
+    before = {p.name: p.read_bytes() for p in tmp_path.glob("*.*")}
+    with pytest.raises(rt.RetargetError, match="overwrite"):          # each one's new file has the name of the other's own
+        fight.build(path, tmp_path, say=lambda s: None)
+    write_fight(tmp_path, {"hits": [HIT]}, fighters={"../ann": "ann.vrm", "bea": "bea.vrm"})
+    with pytest.raises(rt.RetargetError, match="letters"):
+        fight.build(path, tmp_path / "out", say=lambda s: None)
+    glb(tmp_path / "plain.glb", body(), names=None)
+    with pytest.raises(rt.RetargetError, match="overwrite"):
+        rt.build(rt.Rig(tmp_path / "moves.glb"), tmp_path / "plain.glb", tmp_path / "moves.glb", ["jab"], say=lambda s: None)
+    assert all((tmp_path / n).read_bytes() == b for n, b in before.items() if n != "fight.json")
+
+
+def test_a_clip_that_jumps_is_named_in_a_fight_too(tmp_path, monkeypatch):
+    said, move = [], rt.move
+    monkeypatch.setattr(rt, "move", lambda *a: (lambda r, h, f: (r, h, {**f, "jump": 0.3, "jump_at": 0.4}))(*move(*a)))
+    fight.build(write_fight(tmp_path, {"hits": [HIT]}), tmp_path / "out", say=said.append)
+    assert any(s.startswith("LOOK ann, jab: a joint jumps 30 cm at 0.4 s") for s in said), said
+
+
 def test_moves_blend_without_a_jump(tmp_path):
     files, _ = fight.build(write_fight(tmp_path, {"hits": [HIT]}), tmp_path / "out", say=lambda s: None)
     for f in files:
@@ -219,7 +240,9 @@ def test_moves_blend_without_a_jump(tmp_path):
 @pytest.mark.parametrize("shot, says", [({"hits": [{"at": 1, "by": "cat", "on": "head"}]}, "hits"), ({"ann": []}, "at least one move"),
                                         ({"ann": [{"clip": "jab"}]}, "lands"), ({"seconds": 0}, "seconds"), ({"speed": 1}, "takes"),
                                         ({"ann": [{"clip": "stand", "lands": 1}]}, "doesn't strike|never reaches"),
-                                        ({"hits": [{**HIT, "at": 0.2}]}, "has no move that lands")])
+                                        ({"hits": [{**HIT, "at": 0.2}]}, "has no move that lands"),
+                                        ({"hits": [{**HIT, "at": 9}]}, "after the shot ends"),
+                                        ({"seconds": float("inf")}, "seconds"), ({"ann": [{"clip": "stand", "at": float("inf")}]}, "at least|must be")])
 def test_a_bad_fight_file_says_what_is_wrong(tmp_path, shot, says):
     with pytest.raises(rt.RetargetError, match=says):
         fight.build(write_fight(tmp_path, shot), tmp_path / "out", say=lambda s: None)

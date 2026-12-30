@@ -40,6 +40,8 @@
 - The first hit sets how far apart the two stand in that shot. Set `apart` in metres for a shot without a blow.
 - **`FAIL` and exit code 1**: a blow stops short, misses, or a hand or foot goes more than 12 cm into the other body. Pick another move or target. Never widen the limits to get a pass.
 
+- `LOOK` names a clip with a jump, a sliding foot or a body part under the floor. It doesn't check the blends: feet can slide 20 to 30 cm where one move runs into the next, so judge the feet on video.
+
 Each shot becomes one animation with the shot's name, in both files. In the shot file, leave both models at `[0, 0, 0]`, without `height`, and turn the second one:
 
 ```json

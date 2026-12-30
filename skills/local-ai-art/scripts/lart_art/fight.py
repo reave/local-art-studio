@@ -5,6 +5,8 @@ lands on time, and stands the two apart by the distance at which the blow meets 
 blow is from the body, and whether an arm or a leg goes through the other one.
 """
 import json
+import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +45,7 @@ def load(path):
     who = f.get("fighters")
     _need(isinstance(who, dict) and len(who) == 2 and all(isinstance(v, str) for v in who.values()),
           '"fighters" must name two characters and their VRM files: {"hero": "hero.vrm", "rival": "rival.vrm"}')
+    _need(all(re.fullmatch(r"[\w-]+", n) for n in who), 'the names of the "fighters" become file names: use letters, digits, - and _')
     _need(set(f) <= {"moves", "fighters", "hands", "shots"}, f"unknown: {', '.join(set(f) - {'moves', 'fighters', 'hands', 'shots'})}")
     _need(f.setdefault("hands", "fist") in rt.CURL, f'"hands" must be one of {", ".join(rt.CURL)}')
     _need(isinstance(f.get("shots"), list) and f["shots"], '"shots" must list at least one shot')
@@ -66,11 +69,12 @@ def load(path):
         for j, h in enumerate(s.setdefault("hits", [])):
             _need(isinstance(h, dict) and set(h) <= {"at", "by", "on"} and _num(h.get("at")) and h.get("by") in who and h.get("on") in PARTS,
                   f'{at}.hits[{j}] must be {{"at": SECONDS, "by": {" or ".join(who)}, "on": {" or ".join(PARTS)}}}')
+            _need(0 <= h["at"] <= s["seconds"], f"{at}.hits[{j}] is at {h['at']:g} s, before the shot starts or after the shot ends")
     return f
 
 
 def _num(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 class Fighter:
@@ -205,7 +209,6 @@ def stage(shot, fighters):
     place = {n: (apart, side) for n in names}
     for h in shot["hits"]:
         by, on, move, tip, body = blow(h)
-        s = side                                          # turned half round, a step to the left is one to the left for both
         front = _surface(tip, _other(body, *place[by]))
         gap = None if front is None else front[0] - tip[2]
         facts["hits"].append({"at": h["at"], "by": by, "with": move[1], "on": h["on"], "clip": move[3], "gap": gap})
@@ -244,6 +247,10 @@ def build(path, out, say=print):
     """Write each fighter's file with one animation for each shot. Returns (files, {shot: failures})."""
     f = load(path)
     out = Path(out)
+    files = {n: out / f"{n}{p.suffix.lower()}" for n, p in f["fighters"].items()}
+    own = {p.resolve(): p for p in (f["moves"], *f["fighters"].values())}
+    for p in files.values():
+        _need(p.resolve() not in own, f"--out would overwrite {p}. Use another folder")
     moves = rt.Rig(f["moves"])
     moves.check()
     _need(moves.clips(), f"{moves.path.name} has no animations in it")
@@ -264,10 +271,11 @@ def build(path, out, say=print):
             say(f"LOOK {s['name']}: {line}")
         if bad:
             failed[s["name"]] = bad
-    out.mkdir(parents=True, exist_ok=True)
-    files = []
     for n, fighter in fighters.items():
-        files.append(out / f"{n}{fighter.rig.path.suffix.lower()}")
-        _need(files[-1].resolve() != fighter.rig.path.resolve(), f"--out would overwrite {fighter.rig.path}. Use another folder")
-        rt.write(fighter.rig, made[n], files[-1])
-    return files, failed
+        for clip, c in fighter.known.items():
+            for line in rt.looks(c["facts"]):
+                say(f"LOOK {n}, {clip}: {line}")
+    out.mkdir(parents=True, exist_ok=True)
+    for n, fighter in fighters.items():
+        rt.write(fighter.rig, made[n], files[n])
+    return list(files.values()), failed

@@ -514,13 +514,22 @@ def sources(moves, target):
     return [*lines, f"CHECK {moves.path.name}: a file of animations carries no licence record. Ask where it came from"]
 
 
+def looks(f):
+    """What to look at on video, from the measurements of one animation."""
+    return [line for wrong, line in (
+        (f["jump"] > 0.1, f"a joint jumps {f['jump'] * 100:.0f} cm at {f['jump_at']:.1f} s, more abruptly than in the original"),
+        (f["slide"] > 0.1, "a foot that stands still in the original slides here"),
+        (f["low"] is not None and f["low"] < -0.05, "part of the body goes under the floor"),
+        (f["arms"] > 20, "the arms were lifted off the floor, away from the original pose")) if wrong]
+
+
 def build(moves, character, out, clips=None, hands="relaxed", say=print):
     """Put animations on a character and say what was measured. Returns the new file."""
     target, out = Rig(character), Path(out)
     moves.check()
     target.check()
-    if out.resolve() == target.path.resolve():
-        raise RetargetError("--out would overwrite the character. Use another name")
+    if out.resolve() in (target.path.resolve(), moves.path.resolve()):
+        raise RetargetError(f"--out would overwrite {out.name}. Use another name")
     if out.suffix.lower() != target.path.suffix.lower():
         raise RetargetError(f"--out must end in {target.path.suffix}, like the character")
     lost = [c for c in clips or [] if c not in moves.clips()]
@@ -540,14 +549,8 @@ def build(moves, character, out, clips=None, hands="relaxed", say=print):
         f = made[name][2]
         say(f"{name}: {f['seconds']:g} s, arms off by {f['arms']:.0f} degrees, planted feet slide {f['slide'] * 100:.0f} cm/s"
             + ("" if f["low"] is None else f", lowest point {f['low'] * 100:.0f} cm"))
-        if f["jump"] > 0.1:
-            say(f"LOOK {name}: a joint jumps {f['jump'] * 100:.0f} cm at {f['jump_at']:.1f} s, more abruptly than in the original")
-        if f["slide"] > 0.1:
-            say(f"LOOK {name}: a foot that stands still in the original slides here")
-        if f["low"] is not None and f["low"] < -0.05:
-            say(f"LOOK {name}: part of the body goes under the floor")
-        if f["arms"] > 20:
-            say(f"LOOK {name}: the arms were lifted off the floor, away from the original pose")
+        for line in looks(f):
+            say(f"LOOK {name}: {line}")
     if not made:
         raise RetargetError(f"{moves.path.name}: none of its animations move bones")
     out.parent.mkdir(parents=True, exist_ok=True)
