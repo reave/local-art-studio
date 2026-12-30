@@ -814,7 +814,7 @@ def submit(wf, out_dir, label, front=False):
     for out in h[pid]["outputs"].values():
         for kind in ("images", "videos", "gifs", "3d"):  # "3d": SaveGLB's list of saved models
             for f in out.get(kind, []) or []:
-                if f.get("type") == "temp":
+                if f.get("type", "output") != "output":  # a preview, or the clip a LoadVideo node read
                     continue
                 src = os.path.join(COMFY, "output", f.get("subfolder", "").replace("/", os.sep), f["filename"])
                 dst = os.path.join(out_dir, f"{label}_{f['filename']}" if label else f["filename"])

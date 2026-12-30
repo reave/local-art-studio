@@ -4,6 +4,8 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 ## Unreleased
 
+**local-ai-art, fixed:** `run` no longer crashes after a finished job when the workflow loads a video. It tried to copy the source clip as if it were a result.
+
 **tabletop-maps, docs:** the Foundry export has now been imported into a real Foundry 14.371 (roof, clip, doors, sight and light all worked), and the guide covers what to do after importing.
 
 ## 0.8.0 (2026-12-29)
