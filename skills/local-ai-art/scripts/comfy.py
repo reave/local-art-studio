@@ -2952,7 +2952,7 @@ def _design_part(text, judging):
     """hair="short, silver" -> ("hair", words); when judging, eyes=drift:yellow -> ("eyes", (result, reason))."""
     name, eq, value = text.partition("=")
     if not (eq and name.strip() and value.strip()):
-        sys.exit(f"--part wants NAME={'same|drift:WHY|hidden:WHY' if judging else 'WORDS'}, got '{text}'")
+        sys.exit(f"--part wants NAME={'same|drift:WHY|hidden:WHY|unsure:WHY' if judging else 'WORDS'}, got '{text}'")
     if not judging:
         return name.strip(), value
     result, _, why = value.partition(":")
@@ -3344,9 +3344,9 @@ def main(argv=None):
     p.add_argument("pictures", nargs="*", metavar="PICTURE")
     p.add_argument("--master", action="append", metavar="FILE", help="new: an approved picture, repeatable")
     p.add_argument("--part", action="append", metavar="NAME=...",
-                   help='new: what must not change, in words (hair="short, silver"). judge: same, drift:WHY or '
-                        "hidden:WHY (not in the frame), for every part, after looking at the sheet")
-    p.add_argument("--said", default=None, help="new: the user's own words approving the design, typed in chat")
+                   help='new: what must not change, in words (hair="short, silver"). judge: same, drift:WHY, '
+                        "hidden:WHY (not in the frame) or unsure:WHY (the user must look), for every part, after looking at the sheet")
+    p.add_argument("--said", default=None, help="new: the user's own words approving the design, typed in chat or the option they chose on a card")
     p.add_argument("--out", default=None, help="sheet: folder for one side-by-side JPEG per picture")
     p.add_argument("--json", action="store_true", help="judge, check: machine-readable result")
     p.set_defaults(fn=cmd_design)

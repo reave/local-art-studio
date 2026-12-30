@@ -15,7 +15,7 @@ import shutil
 
 FILE = "design.json"
 VERDICTS = "verdicts.json"
-RESULTS = ("same", "drift", "hidden")  # hidden: the framing doesn't show that part
+RESULTS = ("same", "drift", "hidden", "unsure")  # hidden: not in the frame; unsure: the master can't settle it
 MATCH, DRIFT, NEEDS_EYES = "match", "drift", "needs-eyes"
 
 
@@ -97,7 +97,7 @@ def _verdicts(folder):
 
 def judge(folder, picture, parts):
     """Record what was seen: `parts` {name: (result, reason)}, result one of RESULTS. Every part needs an answer, and
-    drift and hidden need a reason."""
+    all but "same" need a reason. An unsure part leaves the picture at needs-eyes, for the user to settle."""
     d = load(folder)
     missing, unknown = [p for p in d["parts"] if p not in parts], [p for p in parts if p not in d["parts"]]
     if missing or unknown:
@@ -130,14 +130,14 @@ def check(folder, pictures):
         parts = v["parts"] if v and v.get("design") == rev else {
             k: {"result": NEEDS_EYES, "reason": "not judged yet"} for k in d["parts"]}
         got = {x["result"] for x in parts.values()}
-        result = DRIFT if "drift" in got else NEEDS_EYES if NEEDS_EYES in got else MATCH
+        result = DRIFT if "drift" in got else NEEDS_EYES if got & {NEEDS_EYES, "unsure"} else MATCH
         out.append({"file": str(p), "sha256": sha, "result": result, "parts": parts})
     return {"ok": all(x["result"] == MATCH for x in out), "drift": [x["file"] for x in out if x["result"] == DRIFT],
             "needs_eyes": [x["file"] for x in out if x["result"] == NEEDS_EYES], "pictures": out}
 
 
 def sheet(folder, picture, out, side=1000):
-    """One JPEG with the master on the left and `picture` on the right, each whole and then its top half enlarged
+    """One JPEG with the master on the left and `picture` on the right, each whole and then its upper middle enlarged
     (faces and trim are too small to judge in a whole figure), above the parts to answer for."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps
     d = load(folder)
@@ -146,15 +146,26 @@ def sheet(folder, picture, out, side=1000):
     def pair(path):
         with Image.open(path) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
-        top = im.crop((0, 0, im.width, max(1, im.height // 2)))
+        w, h = im.size
+        part = max(1, round(max(w, h) * 0.6))  # of the long side, so every shape gets bigger
+        cw, ch = min(w, part), min(h, part)
+        top = im.crop(((w - cw) // 2, 0, (w + cw) // 2, ch))
         return [ImageOps.contain(x, (side, side), Image.LANCZOS) for x in (im, top)]
     rows = [pair(os.path.join(folder, m["file"])) for m in d["masters"]]
     new_ = pair(picture)
-    lines = [f"{k}: {v}" for k, v in d["parts"].items()]
     gap, head = 12, 34
     left = max(i.width for r in rows for i in r)
     right = max(i.width for i in new_)
     tall = max(sum(i.height + gap for r in rows for i in r), sum(i.height + gap for i in new_))
+    lines, line = [], ""
+    for k, v in d["parts"].items():  # wrapped to the page: a cut-off description can't be judged
+        for word in f"{k}: {v}".split():
+            if line and font.getlength(f"{line} {word}") > left + right + gap:
+                lines.append(line)
+                line = "   "
+            line = f"{line} {word}" if line else word
+        lines.append(line)
+        line = ""
     page = Image.new("RGB", (left + right + 3 * gap, head + tall + 30 * len(lines) + gap), "white")
     draw = ImageDraw.Draw(page)
     for x, title, pics in ((gap, "APPROVED", [i for r in rows for i in r]), (left + 2 * gap, "NEW", new_)):

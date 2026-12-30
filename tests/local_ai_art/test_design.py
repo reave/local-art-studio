@@ -48,6 +48,31 @@ def test_one_drifted_part_fails_the_picture_and_the_whole_set(knight, new, tmp_p
     assert not r["ok"] and r["drift"] == [new] and r["needs_eyes"] == []
 
 
+def test_an_unsure_part_is_left_for_the_user_and_its_reason_is_shown(knight, new):
+    design.judge(knight, new, {**SAME, "cape": ("unsure", "the master doesn't show the back")})
+    r = design.check(knight, [new])
+    assert not r["ok"] and r["needs_eyes"] == [new] and r["drift"] == []
+    assert "back" in r["pictures"][0]["parts"]["cape"]["reason"]
+
+
+@pytest.mark.parametrize("size", [(1344, 768), (832, 1216), (1024, 1024)])
+def test_the_sheet_enlarges_every_shape_and_wraps_long_words(tmp_path, size):
+    """A wide picture's close-up used to be no bigger, and long descriptions ran off the page."""
+    d, out = str(tmp_path / "k"), str(tmp_path / "s.jpg")
+    long = {"weapon": "a smooth pale lance with a gold collar " * 12}
+    design.new(d, [picture(tmp_path / "m.png", size=size)], long, "yes")
+    marked = Image.new("RGB", size, "white")
+    marked.paste("red", (size[0] // 2 - 50, 20, size[0] // 2 + 50, 120))
+    marked.save(tmp_path / "n.png")
+    page = Image.open(design.sheet(d, str(tmp_path / "n.png"), out)).convert("RGB")
+    rows = [sum(1 for x in range(page.width) if page.getpixel((x, y))[0] > 200 > 2 * page.getpixel((x, y))[1])
+            for y in range(0, page.height, 7)]
+    widths = {w for w in rows if w > 20}
+    assert max(widths) > 1.3 * min(widths)
+    edge = page.crop((page.width - 8, page.height - 60, page.width, page.height)).convert("L")
+    assert edge.getextrema()[0] > 200
+
+
 def test_an_answer_belongs_to_the_exact_picture(knight, new):
     design.judge(knight, new, SAME)
     picture(new, (200, 180, 61))
