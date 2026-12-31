@@ -68,10 +68,35 @@ def test_exit_1_only_when_every_take_is_rejected(monkeypatch, tmp_path):
 
 def test_a_barely_parted_mouth_is_a_look_unless_it_lasts():
     def rows(n, red):
-        return [{"face": 1, "mouth": red if i < n else 0, "eyes": None, "parts": {}} for i in range(20)]
+        return [{"face": 1, "mouth": red if i < n else 0, "dark": 0, "eyes": None, "parts": {}} for i in range(20)]
     box = (0, 0, 33, 23)  # limit 19.7 pixels
     assert [takes.verdict(rows(n, red), box)["result"] for n, red in ((0, 0), (2, 20), (6, 20), (1, 45))] == \
         ["pass", "look", "reject", "reject"]
+
+
+def test_a_mouth_painted_black_is_caught():
+    import cv2
+    f = picture()
+    black = f.copy()
+    black[114:122, 152:168] = (35, 25, 30)
+    mouth = (146, 110, 28, 16)
+    rows = takes.measure(cv2, f, [f, black], mouth, takes.face_around(mouth, (320, 240)), {})
+    assert rows[0]["dark"] == 0 and rows[1]["mouth"] < 12 and rows[1]["dark"] > 80
+    v = takes.verdict(rows, mouth)
+    assert v["result"] == "look" and v["mouth_dark"] == 1 and "painted dark" in v["why"][0]
+
+
+def test_a_clear_eye_finds_the_face_when_the_rest_is_covered():
+    import cv2
+    f = picture()
+    covered = np.roll(f, 3, axis=1)
+    covered[82:140, 100:225] = np.random.default_rng(2).integers(60, 200, (58, 125, 3), np.uint8)
+    covered[108:130, 145:180] = np.roll(picture(mouth=9), 3, axis=1)[108:130, 145:180]
+    mouth, eye = (146, 110, 28, 16), (110, 58, 40, 24)
+    face = (110, 84, 100, 52)  # a box of mostly flat skin, as in a profile
+    blind = takes.measure(cv2, f, [covered], mouth, face, {})[0]
+    assert blind["mouth"] is None
+    assert takes.measure(cv2, f, [covered], mouth, face, {}, [eye])[0]["mouth"] > 50
 
 
 def test_grey_hair_over_the_face_does_not_read_as_closed_eyes():

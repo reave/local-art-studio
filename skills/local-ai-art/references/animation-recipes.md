@@ -9,6 +9,7 @@ Clips, seamless loops, walk-cycle strips and the asset guard that keeps a good s
 - Finished shots: `--large`, then `upscale-video`
 - A set that can't change: `layer-start` and `layer-shot`
 - Pick the best of several takes: `clip-check`
+- Hold a stiff part still: `clip-hold`
 - Seamless loops
 - Walk cycles: `cut-cycle`
 - The guarded walk-strip sequence
@@ -81,9 +82,22 @@ The same prompt and settings with another seed can open her mouth or redraw her 
 ```
 
 - **You place the boxes**, in pixels of the start picture (`X,Y,WIDTH,HEIGHT`): the closed mouth, and any part that must not change. Give a part some detail and leave the background out of its box. `--eye` (twice) also reports closed or washed-out eyes.
-- **`REJECT`:** the mouth is clearly open in any frame or slightly open in more than five, or a part's match falls below 0.75. **`LOOK`:** a part is between 0.75 and 0.90, the mouth is slightly open in a few frames, the eyes changed (a blink counts), or the face wasn't found in some frames. Exit 1 only when every take is rejected.
+- **`REJECT`:** the mouth is clearly open in any frame or slightly open in more than five, or a part's match falls below 0.75. **`LOOK`:** a part is between 0.75 and 0.90, the mouth is slightly open in a few frames or looks dark (an open mouth painted black, or dark hair across it), the eyes changed (a blink counts), or the face wasn't found in some frames. Exit 1 only when every take is rejected.
 - **For near-still shots only.** A turn or a big move changes the parts' shape and reads as a fault.
-- **It doesn't replace watching.** It can't see a changed nose highlight, a torn cape or a new object, and a pale or dark open mouth can get past it. The limits come from six takes of one character.
+- **It doesn't replace watching.** It can't see a changed nose highlight, a torn cape or a new object, and a pale open mouth can get past it. In a side view give it `--eye` too, so it finds the face when the mouth opens. The limits come from six takes of one character.
+
+## Hold a stiff part still: `clip-hold`
+
+A metal badge or buckle may flutter like cloth in every take. In one test of twelve takes the badge changed in eleven, and calling it solid metal in the prompt did not help. `clip-hold` lays the part from the clip's first frame over every frame, and moves it with the armor around it. Use it on the green-screen clip, before `layer-shot`:
+
+```powershell
+& $comfy clip-hold shot\video_00070_.mp4 --area "652,462 728,410 787,520 700,616" --out shot\held.mp4
+```
+
+- **Draw the area around everywhere the part strays,** not just where it starts, or bits of the wrong one stay visible.
+- **Look at the `_held.png` it writes** (as made above, held below). Hair or cloth that crosses the area is painted over, and the command can't tell.
+- **Only for stiff parts on a figure that barely moves.** It stops when the figure moves more than 3% of the frame's width or turns more than 8 degrees. `--follow` picks the solid parts it moves with.
+- It can't mend a face or a mouth. Make more takes for those.
 
 ## Seamless loops
 

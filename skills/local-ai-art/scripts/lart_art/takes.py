@@ -7,9 +7,11 @@ import numpy as np
 
 PASS, LOOK, REJECT = "pass", "look", "reject"
 MOUTH_SHARE = 0.026     # of the mouth box, redder than the skin around it
+DARK_SHARE = 0.013      # of the mouth box, much darker than the skin: some open mouths are painted black, not red
 MOUTH_FRAMES = 5        # up to this many frames barely over it is only worth a look; twice as much in one is a reject
 PART_REJECT, PART_LOOK = 0.75, 0.90
 FACE_FOUND = 0.50       # below this the face is missing or its eyes are shut, so nothing is claimed about the mouth
+EYE_FOUND = 0.70        # an eye this clear shows where the face is when an open mouth or loose hair hides the rest
 TURNS = (-6, -3, 0, 3, 6)
 
 
@@ -68,6 +70,13 @@ def _red(lab, mouth):
     return int(((d[..., 1] > 7) & (d[..., 2] > -18)).sum())
 
 
+def _dark(lab, mouth):
+    """Pixels in the mouth box far darker than the skin, leaving out the green screen and bluish hair. Dark hair can't
+    be told from a dark mouth by colour, so this count alone never rejects a take."""
+    p, skin = _cut(lab, mouth)[0], _skin(lab, mouth)
+    return int(((p[..., 0] < skin[0] - 25) & (p[..., 1] > -30) & (p[..., 2] > skin[2] - 18)).sum())
+
+
 def _eye(lab, eye, skin, iris=None):
     p = _cut(lab, eye)[0].reshape(-1, 3)
     if iris is None:
@@ -78,14 +87,14 @@ def _eye(lab, eye, skin, iris=None):
 
 
 def measure(cv2, start, frames, mouth, face, parts, eyes=()):
-    """One dict per frame: face (how well it was found), mouth (red pixels more than in the start picture, None when
-    the face wasn't found), eyes (iris colour left, 1 = as at the start, or None), parts {name: match 0..1}."""
+    """One dict per frame: face (how well it was found), mouth and dark (red and dark pixels more than in the start
+    picture, None when the face wasn't found), eyes (iris colour left, 1 = as at the start, or None), parts {name: match 0..1}."""
     h, w = start.shape[:2]
     reach = max(8, round(w * 0.015))
     grey0 = cv2.cvtColor(start, cv2.COLOR_RGB2GRAY)
     lab0 = _lab(cv2, start)
     tpl = _cut(grey0, face)[0]
-    red0 = _red(lab0, mouth)
+    red0, dark0 = _red(lab0, mouth), _dark(lab0, mouth)
     skin = _skin(lab0, mouth)
     eye0 = [(e, *_eye(lab0, e, skin)) for e in eyes]
     mid = (face[0] + face[2] / 2, face[1] + face[3] / 2)
@@ -102,12 +111,19 @@ def measure(cv2, start, frames, mouth, face, parts, eyes=()):
             if v > best[0]:
                 move = (ax + at[0] - 4 - face[0], ay + at[1] - 4 - face[1])
                 best = (v, cv2.getRotationMatrix2D(mid, deg, 1) + np.array([[0, 0, move[0]], [0, 0, move[1]]]))
-        found = best[0] >= FACE_FOUND
-        row = {"face": round(best[0], 3), "mouth": None, "eyes": None, "parts": {}}
+        found, back_to = best[0] >= FACE_FOUND, best[1]
+        for e in () if found else eyes:
+            near, (ex, ey) = _cut(grey, e, 2 * reach)
+            eye = _cut(grey0, e)[0]
+            v, at = _match(cv2, near, eye) if eye.std() >= 1 else (0.0, (0, 0))
+            if v >= EYE_FOUND:
+                found, back_to = True, np.array([[1, 0, ex + at[0] - e[0]], [0, 1, ey + at[1] - e[1]]], np.float64)
+                break
+        row = {"face": round(best[0], 3), "mouth": None, "dark": None, "eyes": None, "parts": {}}
         if found:
-            back = cv2.warpAffine(f, best[1], (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+            back = cv2.warpAffine(f, back_to, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
             lab = _lab(cv2, back)
-            row["mouth"] = max(0, _red(lab, mouth) - red0)
+            row["mouth"], row["dark"] = max(0, _red(lab, mouth) - red0), max(0, _dark(lab, mouth) - dark0)
             if eye0:
                 row["eyes"] = round(min(_eye(lab, e, skin, iris)[0] / max(1, n) for e, n, iris in eye0), 2)
         for name, b in parts.items():
@@ -117,9 +133,11 @@ def measure(cv2, start, frames, mouth, face, parts, eyes=()):
 
 
 def verdict(rows, mouth):
-    """{"result", "why": [...], "mouth_open", "unknown", "eyes_low", "parts": {name: (worst, frame)}}"""
-    limit = MOUTH_SHARE * mouth[2] * mouth[3]
-    opened = [i for i, r in enumerate(rows) if r["mouth"] is not None and r["mouth"] > limit]
+    """{"result", "why": [...], "mouth_open", "mouth_dark", "unknown", "eyes_low", "parts": {name: (worst, frame)}}"""
+    size = mouth[2] * mouth[3]
+    over = [(r["mouth"] or 0) / (MOUTH_SHARE * size) for r in rows]
+    opened = [i for i, v in enumerate(over) if v > 1]
+    dark = [i for i, r in enumerate(rows) if i not in opened and (r["dark"] or 0) > DARK_SHARE * size]
     unknown = [i for i, r in enumerate(rows) if r["mouth"] is None]
     low = [i for i, r in enumerate(rows) if r["eyes"] is not None and r["eyes"] < 0.45]
     why, result = [], PASS
@@ -132,9 +150,11 @@ def verdict(rows, mouth):
             result = level
 
     if opened:
-        peak = max(opened, key=lambda i: rows[i]["mouth"])
-        clear = len(opened) > MOUTH_FRAMES or rows[peak]["mouth"] > 2 * limit
+        peak = max(opened, key=lambda i: over[i])
+        clear = len(opened) > MOUTH_FRAMES or over[peak] > 2
         add(REJECT if clear else LOOK, f"mouth open in {len(opened)} of {len(rows)} frames, most at frame {peak}")
+    if dark:
+        add(LOOK, f"mouth open and painted dark, or dark hair across it, in {len(dark)} frames, first at frame {dark[0]}")
     for n, (v, i) in worst.items():
         if v < PART_LOOK:
             add(REJECT if v < PART_REJECT else LOOK, f"{n} changed, match {v:.2f} at frame {i}")
@@ -142,7 +162,7 @@ def verdict(rows, mouth):
         add(LOOK, f"face not found, or eyes shut, in {len(unknown)} frames, first at frame {unknown[0]}; the mouth there is unknown")
     if low:
         add(LOOK, f"eyes closed or washed out in {len(low)} frames, first at frame {low[0]}")
-    return {"result": result, "why": why, "mouth_open": len(opened), "unknown": len(unknown), "eyes_low": len(low),
+    return {"result": result, "why": why, "mouth_open": len(opened), "mouth_dark": len(dark), "unknown": len(unknown), "eyes_low": len(low),
             "parts": worst}
 
 
@@ -150,5 +170,5 @@ def rank(verdicts):
     """Best first: result, then the frames with a fault, then the weakest named part."""
     order = {PASS: 0, LOOK: 1, REJECT: 2}
     return sorted(range(len(verdicts)), key=lambda i: (
-        order[verdicts[i]["result"]], verdicts[i]["mouth_open"] + verdicts[i]["unknown"] + verdicts[i]["eyes_low"],
+        order[verdicts[i]["result"]], verdicts[i]["mouth_open"] + verdicts[i]["mouth_dark"] + verdicts[i]["unknown"] + verdicts[i]["eyes_low"],
         -min([v for v, _ in verdicts[i]["parts"].values()], default=1)))
