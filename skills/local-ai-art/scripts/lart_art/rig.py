@@ -35,14 +35,14 @@ POSES = {
     "parry": {"crouch": 0.16, "shift": -0.15, "lean": -4, "feet": [-1.2, 0.8], "arm": [58, 128], "off": [50, 120], "both": 1,
               "weapon": 98, "face": "glare"},
     "hit": {"crouch": 0.16, "shift": -0.55, "lean": -24, "head": -22, "feet": [-1.3, 0.6], "arm": [48, 76], "off": [66, 104],
-            "weapon": 36, "face": "hurt"},
+            "weapon": 36, "slide": 1, "face": "hurt"},
     "brace": {"crouch": 0.34, "shift": -0.1, "lean": 30, "head": 8, "feet": [-1.7, 1.0], "arm": [18, 50], "off": [40, 78],
-              "weapon": -20, "face": "glare"},
+              "weapon": -20, "slide": 1, "face": "glare"},
 }
 BASE = {"at": 0.5, "crouch": 0.0, "shift": 0.0, "lean": 0, "head": 0, "feet": [-0.5, 0.5], "lift": [0, 0], "arm": [10, 20],
-        "off": [-5, 15], "both": 0, "weapon": -45, "squash": 0.0, "rise": 0.0, "face": "calm"}
+        "off": [-5, 15], "both": 0, "weapon": -45, "squash": 0.0, "rise": 0.0, "slide": 0, "face": "calm"}
 LIMITS = {"at": (-1, 2), "crouch": (-0.05, 0.7), "shift": (-2, 2), "lean": (-90, 100), "head": (-60, 60), "feet": (-4, 4), "lift": (0, 3),
-          "arm": (-200, 270), "off": (-200, 270), "both": (0, 1), "weapon": (-400, 400), "squash": (-0.25, 0.25), "rise": (0, 4)}
+          "arm": (-200, 270), "off": (-200, 270), "both": (0, 1), "weapon": (-400, 400), "squash": (-0.25, 0.25), "rise": (0, 4), "slide": (0, 1)}
 FACES = ("calm", "glare", "shout", "hurt")
 
 
@@ -92,6 +92,8 @@ def pose(text, who="pose"):
         if k == "face":
             if v not in FACES:
                 raise RigError(f"{who}: face must be one of {', '.join(FACES)}")
+        elif k == "at" and v == "meet":
+            pass
         elif k in LIMITS:
             lo, hi = LIMITS[k]
             each = v if isinstance(BASE[k], list) else [v]
@@ -105,15 +107,65 @@ def pose(text, who="pose"):
 
 
 def between(a, b, t):
-    out = {}
+    """A pose on the way from a to b. `t` is how far, or gives it for each part of the pose."""
+    out, far = {}, t if callable(t) else lambda k: t
     for k, v in a.items():
+        x = far(k)
         if isinstance(v, str):
-            out[k] = b[k] if t > 0 else v
+            out[k] = b[k] if x > 0 else v
         elif isinstance(v, list):
-            out[k] = [x + (y - x) * t for x, y in zip(v, b[k])]
+            out[k] = [p + (q - p) * x for p, q in zip(v, b[k])]
         else:
-            out[k] = v + (b[k] - v) * t
+            out[k] = v + (b[k] - v) * x
     return out
+
+
+def step(a, b, now, t, wide, facing):
+    """`now`, between a and b, with feet that walk: the one in front goes first, then the other, each lifted on its way,
+    instead of both gliding. Someone who is pushed back ("slide") skids on both."""
+    go = (b["at"] - a["at"]) * wide * facing
+    if abs(go) < 0.25 or b.get("slide") or t >= 1:
+        return now
+    feet, lift = [], []
+    for i in (0, 1):
+        first = (i == 1) == (go > 0)
+        far = min(1.0, max(0.0, t * 1.8 if first else t * 1.8 - 0.8))
+        was, will = (p["at"] * wide * facing + p["feet"][i] for p in (a, b))
+        feet.append(was + (will - was) * far - now["at"] * wide * facing)
+        lift.append(now["lift"][i] + 0.3 * math.sin(math.pi * far) * min(1.0, abs(will - was)))
+    return {**now, "feet": feet, "lift": lift}
+
+
+def facing(first):
+    """{who: 1 right or -1 left}: everyone faces the middle of the others. `first` is where each one stands."""
+    mean = lambda w: float(np.mean([x for o, x in first.items() if o != w]))  # noqa: E731
+    return {w: 1 if len(first) < 2 or x <= mean(w) else -1 for w, x in first.items()}
+
+
+def meet(r1, p1, f1, r2, p2, f2, wide, body=False):
+    """The `at` that brings the weapon of the first figure onto the weapon (or the body) of the second: crossing it in the
+    upper part of both blades and never at the hands, or touching the body with the end of the blade. None when no place does."""
+    def line(r, p, f, at, w, name):
+        return np.array([(at * w + f * x, y) for x, y in bones(r, p)[name]])
+    w1, w2 = wide_of(wide, r1), wide_of(wide, r2)
+    k = w1 / w2                                            # both in heads of the first
+    other = line(r2, p2, f2, p2["at"], w2, "torso" if body else "weapon") * k
+    mine = line(r1, p1, f1, 0.0, w1, "weapon")
+    d, e = mine[1] - mine[0], other[1] - other[0]
+    best = None
+    for u in np.linspace(0.45, 0.98, 54):                  # u of the way up the first weapon, v up the other
+        y = mine[0][1] + d[1] * u
+        if abs(e[1]) < 1e-6 or not (0.1 if body else 0.3) <= (v := (y - other[0][1]) / e[1]) <= 0.95:
+            continue
+        at = (other[0][0] + e[0] * v - mine[0][0] - d[0] * u) / w1
+        cost = abs(u - (0.92 if body else 0.84)) + 0.5 * abs(v - 0.65)
+        if best is None or cost < best[0]:
+            best = cost, float(at)
+    return best and round(best[1], 5)
+
+
+def wide_of(wide, r):
+    return wide[r["who"]]
 
 
 # ---------------------------------------------------------------- the skeleton
@@ -557,7 +609,7 @@ class Shot:
         self.back = set_picture and set_picture.convert("RGB").resize((size[0] * BIG, size[1] * BIG), Image.BICUBIC)
         whos = list(rows[0])
         first = {w: rows[0][w][0]["at"] for w in whos}
-        self.facing = {w: 1 if len(whos) < 2 or first[w] <= np.mean([first[o] for o in whos if o != w]) else -1 for w in whos}
+        self.facing = facing(first)
         self.body = {w: {} for w in whos}
         for row in rows:
             for w, (p, k) in row.items():
@@ -633,15 +685,16 @@ class Shot:
 
 
 def gap(a, b):
-    """The shortest way between two line segments."""
+    """(the shortest way between two line segments, where that is)."""
     def cross(o, p, q):
         return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
-    if cross(*a, b[0]) * cross(*a, b[1]) < 0 and cross(*b, a[0]) * cross(*b, a[1]) < 0:
-        return 0.0
+    c, d = cross(*a, b[0]), cross(*a, b[1])
+    if c * d < 0 and cross(*b, a[0]) * cross(*b, a[1]) < 0:
+        return 0.0, b[0] + (b[1] - b[0]) * (c / (c - d))
     out = []
     for (p, q), ends in ((a, b), (b, a)):
-        d = q - p
+        way = q - p
         for e in ends:
-            t = np.clip(np.dot(e - p, d) / max(1e-9, float(np.dot(d, d))), 0, 1)
-            out.append(float(np.hypot(*(p + d * t - e))))
-    return min(out)
+            near = p + way * np.clip(np.dot(e - p, way) / max(1e-9, float(np.dot(way, way))), 0, 1)
+            out.append((float(np.hypot(*(near - e))), (near + e) / 2))
+    return min(out, key=lambda x: x[0])

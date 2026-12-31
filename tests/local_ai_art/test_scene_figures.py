@@ -198,9 +198,9 @@ def test_nothing_trails_on_in_a_freeze_and_two_figures_share_the_light(home):
     d, bad, look = read(home, {**drawn_shot(), "set": None})
     assert not bad and not look
     rows = scene.poses(scene.load(home), d)
-    assert rows[18] == rows[19] == rows[20] == rows[17] and rows[21] != rows[20]
-    assert rows[0]["fighter-a"][0]["crouch"] != rows[14]["fighter-a"][0]["crouch"]
-    assert rows[17]["fighter-a"][0]["at"] == pytest.approx(0.4) and rows[14]["fighter-a"][0]["squash"] == pytest.approx(0.1)
+    assert rows[13] == rows[14] == rows[15] == rows[12] and rows[16] != rows[15]
+    assert rows[0]["fighter-a"][0]["crouch"] != rows[9]["fighter-a"][0]["crouch"]
+    assert 0.24 < rows[12]["fighter-a"][0]["at"] < 0.5 and rows[9]["fighter-a"][0]["squash"] == pytest.approx(0.1)
     s = scene.drawn(scene.load(home), {**d, "effects": []})
     assert s.facing == {"fighter-a": 1, "fighter-b": -1}
     # mirrored in pose, not in light: a mirrored picture of the one differs from the other
@@ -215,10 +215,10 @@ def test_a_smear_takes_the_place_of_the_arm_and_stays_above_the_ground(home):
     d, bad, _ = read(home, drawn_shot())
     s = scene.load(home)
     with_it, without = scene.drawn(s, d), scene.drawn(s, {**d, "effects": []})
-    a, b = with_it.frame(15), without.frame(15)
+    a, b = with_it.frame(10), without.frame(10)
     assert (a[1] > 127).sum() > (b[1] > 127).sum() * 1.1
     assert not (a[1][round(270 * 0.93):] > 127).any()
-    assert (with_it.frame(17)[0] == without.frame(17)[0]).all()
+    assert (with_it.frame(12)[0] == without.frame(12)[0]).all()
 
 
 def test_a_painted_layer_lies_where_the_drawn_one_was():
@@ -255,8 +255,8 @@ def test_poses_need_a_rig_no_clips_and_a_moving_part(home):
     said = "\n".join(read(home, d)[1])
     assert "not both" in said and "nothing moves here" in said
     far = drawn_shot()
-    far["poses"]["fighter-b"]["at"] = 0.98
-    assert "nearest weapon" in "\n".join(read(home, far)[2])
+    far["phases"][1]["poses"]["fighter-a"]["at"] = 0.2
+    assert "heads away from the other weapon" in "\n".join(read(home, far)[1])
     p = home / "characters.md"
     p.write_text(CAST.replace("- made: drawn\n- rig: lance", "- made: painted\n- rig: lance"), encoding="utf-8")
     with pytest.raises(scene.SceneError, match="animated whole"):
@@ -264,6 +264,70 @@ def test_poses_need_a_rig_no_clips_and_a_moving_part(home):
     p.write_text(CAST.replace("lance, long hair", "halberd"), encoding="utf-8")
     with pytest.raises(scene.SceneError, match="'halberd' is not one of"):
         scene.load(home)
+
+
+def exchange():
+    return json.loads((GUIDE.parent / "scene-exchange.json").read_text(encoding="utf-8"))
+
+
+def test_the_blades_cross_at_every_hit_and_the_sparks_fly_from_there(home):
+    d, bad, look = read(home, exchange())
+    assert not bad and not look and d["hits"] == [9, 19, 30]
+    s = scene.drawn(scene.load(home), d)
+    for hit in d["hits"]:
+        (a, _, unit), (b, _, _) = s.weapon("fighter-a", hit), s.weapon("fighter-b", hit)
+        near, spot = rig.gap(a, b)
+        assert near < 0.01 * unit
+        assert spot / rig.BIG / np.array(s.size) == pytest.approx(d["spots"][hit], abs=0.01)
+        for blade in (a, b):                              # on the blade, well away from the hands
+            assert 0.25 < np.hypot(*(spot - blade[0])) / np.hypot(*(blade[1] - blade[0])) < 0.99
+
+
+def test_gap_gives_the_distance_and_the_place():
+    line = lambda *p: np.array(p, float)  # noqa: E731
+    near, spot = rig.gap(line((0, 0), (10, 10)), line((0, 10), (10, 0)))
+    assert near == 0 and spot == pytest.approx((5, 5))
+    near, spot = rig.gap(line((0, 0), (10, 0)), line((5, 4), (5, 9)))
+    assert near == 4 and spot == pytest.approx((5, 2))
+    assert rig.gap(line((0, 0), (10, 0)), line((20, 0), (30, 0)))[0] == 10
+
+
+def test_dead_time_round_a_blow_is_a_fault_and_a_hold_is_not(home):
+    d = drawn_shot()
+    d["phases"][3]["frames"], d["frames"] = [16, 90], 91
+    assert "hardly anything moves" in "\n".join(read(home, d)[1])
+    d = drawn_shot()
+    d["phases"][3]["frames"] = [16, 37]
+    d["phases"].append({"name": "hold", "frames": [38, 47], "does": "Both wait"})
+    assert "hardly anything moves" not in "\n".join(read(home, d)[1])
+
+
+@pytest.mark.parametrize("change,says", [
+    (lambda d: d["phases"][1]["poses"]["fighter-b"].update(at="meet"), "is for the one who strikes"),
+    (lambda d: d["phases"][0]["poses"]["fighter-a"].update(at="meet"), "is for the one who strikes"),
+    (lambda d: d["phases"][1]["poses"]["fighter-a"].update(arm=[0, 0], weapon=-60), "can't reach"),
+    (lambda d: d.update(contact="air"), "contact must be"),
+    (lambda d: d.pop("kind"), "strike"),
+    (lambda d: d["phases"][3].update(name="impact"), "wind-up before it"),
+    (lambda d: d["phases"][-1].update(name="move"), "ends on a follow-through"),
+    (lambda d: d.pop("poses"), "is for a drawn shot"),
+    (lambda d: d["effects"].append({"kind": "shake", "frame": 40, "travel": 0.1}), "more shakes than hits"),
+])
+def test_a_wrong_exchange_is_named(home, change, says):
+    d = exchange()
+    change(d)
+    assert says in "\n".join(read(home, d)[1])
+
+
+def test_feet_step_one_at_a_time_and_a_list_of_poses_has_no_stop(home):
+    a, b = {**at("guard", 0.2)}, {**at("guard", 0.5)}
+    mid = rig.step(a, b, rig.between(a, b, 0.4), 0.4, 14, 1)
+    assert max(mid["lift"]) > 0.1 and min(mid["lift"]) == pytest.approx(a["lift"][0], abs=0.05)
+    slid = {**b, "slide": 1}
+    assert rig.step(a, slid, rig.between(a, slid, 0.4), 0.4, 14, 1)["lift"] == rig.between(a, slid, 0.4)["lift"]
+    d, bad, _ = read(home, exchange())
+    x = [r["fighter-b"][0]["at"] for r in scene.poses(scene.load(home), d)][33:46]
+    assert not bad and all(q > p for p, q in zip(x, x[1:]))
 
 
 def test_rig_writes_layers_and_never_over_painted_ones(home, capsys):
@@ -282,8 +346,8 @@ def test_cut_draws_a_shot_without_any_clip(home):
     (home / "shots" / "01.json").write_text(json.dumps(drawn_shot()), encoding="utf-8")
     _run("cut", home)
     frames = comfy.read_frames(str(home / "out" / "film.mp4"))
-    assert len(frames) == 72 and frames[0].shape == (270, 480, 3)
-    assert ((frames[18] < 70) | (frames[18] > 200)).all(2).mean() > 0.9
+    assert len(frames) == 48 and frames[0].shape == (270, 480, 3)
+    assert ((frames[13] < 70) | (frames[13] > 200)).all(2).mean() > 0.9
 
 
 def test_cut_keeps_the_set_out_of_the_impact_frame_or_says_so(home, capsys):

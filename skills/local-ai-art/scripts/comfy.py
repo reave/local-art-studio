@@ -3488,7 +3488,7 @@ def cmd_scene(a):
                 n = d.get("frames")
                 if a.action == "check" and not bad:
                     print(f"PASS {d['name']}: {n} frames, {n / s['fps']:.2f} s, from film frame {d['start']}"
-                          + (f", hit at {d['hit']}" if d.get("hit") is not None else ""))
+                          + (f", hit at {', '.join(map(str, d['hits']))}" if d.get("hits") else ""))
                 for b in bad:
                     print(f"FAIL {d['name']}: {b}", file=to)
                 for b in look:

@@ -123,41 +123,51 @@ A drawn shot has `poses` in place of clips. The shot's own `poses` say how every
 
 ```json
 {
-  "beat": "Fighter A lunges and slashes Fighter B across the chest",
+  "beat": "Fighter A lunges and slashes into Fighter B's blade",
   "characters": ["fighter-b", "fighter-a"],
   "camera": "Side view, still until the hit",
-  "frames": 72,
+  "frames": 48,
+  "contact": "weapon",
   "poses": { "fighter-a": { "pose": "guard", "at": 0.24 }, "fighter-b": { "pose": "guard", "at": 0.68 } },
   "phases": [
-    { "name": "anticipation", "frames": [0, 14], "does": "A drops into a low stance, blade trailing behind",
-      "poses": { "fighter-a": { "pose": "low", "squash": 0.1, "at": 0.22 }, "fighter-b": "parry" } },
-    { "name": "strike", "frames": [15, 17], "does": "A shoots forward, the blade comes up from below", "ease": "easeOutExpo",
-      "poses": { "fighter-a": { "pose": "slash", "at": 0.4 } } },
-    { "name": "impact", "frames": [18, 20], "does": "Blade on breastplate, all still" },
-    { "name": "follow-through", "frames": [21, 71], "does": "B slides back and slows, cape settling last",
+    { "name": "anticipation", "frames": [0, 9], "does": "A drops into a low stance, blade trailing behind",
+      "poses": { "fighter-a": { "pose": "low", "squash": 0.1, "at": 0.22 }, "fighter-b": { "pose": "parry", "arm": [46, 104] } } },
+    { "name": "strike", "frames": [10, 12], "does": "A shoots forward, the blade comes up from below", "ease": "easeOutExpo",
+      "poses": { "fighter-a": { "pose": "slash", "arm": [100, 104], "weapon": 24, "at": "meet" } } },
+    { "name": "impact", "frames": [13, 15], "does": "Blade on blade, all still" },
+    { "name": "follow-through", "frames": [16, 47], "does": "B slides back and slows, cape settling last", "ease": "cubic-bezier(0.2, 0.6, 0.55, 0.95)",
       "poses": { "fighter-a": [{ "arm": [100, 112], "weapon": 40 }, "guard"],
                  "fighter-b": [{ "pose": "hit", "at": 0.8 }, { "pose": "brace", "at": 0.83 }] } }
   ],
   "effects": [
-    { "kind": "smear", "frames": [15, 16], "who": "fighter-a" },
-    { "kind": "lines", "frames": [15, 17], "at": [0.62, 0.45], "clear": 0.12 },
-    { "kind": "impact", "frames": [18, 18] },
-    { "kind": "shake", "frame": 18, "angle": 0, "travel": 0.4 },
-    { "kind": "embers", "frames": [21, 60], "at": [0.62, 0.45], "count": 30, "color": "accent" }
+    { "kind": "smear", "frames": [10, 11], "who": "fighter-a" },
+    { "kind": "lines", "frames": [10, 12], "at": "hit", "clear": 0.12 },
+    { "kind": "impact", "frames": [13, 13] },
+    { "kind": "shake", "frame": 13, "angle": 0, "travel": 0.4 },
+    { "kind": "embers", "frames": [14, 47], "at": "hit", "count": 30, "color": "accent" }
   ]
 }
 ```
 
-- **A pose** is a name, or a name with changes, or changes alone. Names: `stand`, `guard`, `low`, `draw`, `raise`, `slash`, `lunge`, `chop`, `parry`, `hit`, `brace`. A name sets everything except `at`. A list of poses shares out the part's frames.
-- **`at`** is where it stands, 0 left to 1 right. Everyone faces the others. The last name in `characters` is drawn in front.
-- **Changes:** `crouch` (0 to 0.7), `lean`, `shift` (hips forward), `head`, `feet` [back, front] and `lift` [back, front] in heads, `arm` and `off` [upper, forearm] for the weapon arm and the other one, `both` (1: both hands on the weapon), `weapon`, `rise` (a jump), `squash`, and `face`: `calm`, `glare`, `shout`, `hurt`. Arm angles: 0 hangs down, 90 forward, 180 up. Weapon angles: 0 forward, 90 up. An arm goes the way the numbers go, so -172 to 14 swings up from below.
-- **What it does by itself:** feet stay on the ground and the knees follow, hair and cape trail by the character's `lag` and swing to rest, everything stops in an `impact`, held figures breathe, and both figures are lit from the same side.
+- **A pose** is a name, or a name with changes, or changes alone. Names: `stand`, `guard`, `low`, `draw`, `raise`, `slash`, `lunge`, `chop`, `parry`, `hit`, `brace`. A name sets everything except `at`. A list of poses is one movement through all of them, without a stop in the middle.
+- **`at`** is where it stands, 0 left to 1 right. In a strike, `"at": "meet"` puts the attacker where the weapon crosses the other's blade, clear of the hands. Everyone faces the others. The last name in `characters` is drawn in front.
+- **Changes:** `crouch` (0 to 0.7), `lean`, `shift` (hips forward), `head`, `feet` [back, front] and `lift` [back, front] in heads, `arm` and `off` [upper, forearm] for the weapon arm and the other one, `both` (1: both hands on the weapon), `weapon`, `rise` (a jump), `squash`, `slide` (1: pushed back on both feet instead of stepping), and `face`: `calm`, `glare`, `shout`, `hurt`. Arm angles: 0 hangs down, 90 forward, 180 up. Weapon angles: 0 forward, 90 up. An arm goes the way the numbers go, so -172 to 14 swings up from below.
+- **What it does by itself:** feet stay on the ground and step one at a time, the hips start before the arm and the weapon, hair and cape trail by the character's `lag` and swing to rest, everything stops in an `impact`, held figures breathe, and both figures are lit from the same side.
 - **`stage`** (`{"height": 0.72, "ground": 0.9}`) sets how tall a standing figure is and where the ground lies, in picture heights. Without a `set`, the background is two flat tones.
-- `scene check` says `LOOK` when no weapon is near the other figure at the hit.
+- **`contact`** says what is hit: `"weapon"` (blade on blade), `"body"`, or `true` for either. `scene check` fails the shot when they don't touch at the hit. `"at": "hit"` puts `lines`, `embers` or `dust` on the very spot.
+- **No dead time.** `scene check` also fails a stretch of more than a quarter of a second in which hardly anything moves, the freeze of the hit included. A planned pause is a `hold`. Start with somebody already moving, wind up in 6 to 10 frames, and end before everyone has settled.
+- **`"kind": "exchange"`** is two or more strikes in one drawn shot. The recoil from one blow is the wind-up of the next, so nobody waits for a turn. Each strike has its own `impact`, and may have its own `shake`. [scene-exchange.json](scene-exchange.json) is a tested example: three clashes in 50 frames. Painted takes still get one action each.
 
 `scene rig DIR` writes a page of all poses and every layer as a transparent PNG in `characters/NAME/`. Show the page before `scene lock`. To replace a layer with better art, paint over its PNG without moving or resizing it, and name it in characters.md, such as `- file torso: characters/fighter-a/torso.png`. A painted `head` keeps one expression; a painted cape or tail of hair swings as one piece.
 
 The figures are simple cel drawings seen from the side. They suit a stylized short, a timing draft or a storyboard. They won't match a painted character, so don't put both in one shot.
+
+**Painting your own characters over it.** Use the drawn shot as the plan for a painted one. Don't filter it frame by frame: that flickers and keeps the puppet's proportions.
+
+1. Get the timing and the contact right here first. It costs seconds.
+2. Take the frames that matter: start, furthest wind-up, contact, furthest recoil. Repaint each as a key picture inside the painted set, from the approved pictures of the characters, with the drawn frame as the pose. Compare each with the approved pictures (`design sheet`), and check that the blades still touch.
+3. Animate only between two neighboring key pictures, one short take each (`animate --image A --end-image B --frames 17`). Longer takes tend to break weapons.
+4. Copy the shot with `phases` that name those takes as `clip`, in place of `poses`, with the same frame numbers and effects (give `at` as numbers), and run `scene cut`. For an exchange, make one shot for each blow.
 
 ## Timing from a tempo
 
