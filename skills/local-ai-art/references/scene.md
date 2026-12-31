@@ -19,6 +19,7 @@ knight-duel\
 - Push back first
 - The two files
 - A shot
+- Drawn fighters
 - Timing from a tempo
 - The twelve principles
 
@@ -58,14 +59,15 @@ A line `- name: value` is a token. Indent a line to go on with the one above. Ev
 | Token in characters.md | What |
 |---|---|
 | `look` | Who it is, in a few words for the prompt (needed) |
-| `design` or `file NAME` | A folder locked with `design new`, or pictures, sprites or SVGs. One of the two is needed |
+| `design` or `file NAME` | A folder locked with `design new`, or pictures, sprites or SVGs. One of the two is needed, unless there is a `rig` |
 | `palette` | Hex codes, each with a word for what it is |
+| `rig` | For a `drawn` character: `sword` or `lance`, `short hair`, `long hair` or `ponytail`, and `cape`, with commas between |
 | `lag` | `hair 3, cape 5`: how many frames each part trails behind the body |
 | `made` | `painted` or `drawn`, see below |
 | `never` | Goes into the negative prompt of every shot |
 | `proportions`, `fights`, `face`, `place`, anything else | For whoever writes the shots |
 
-**Painted or drawn.** A `painted` character is animated inside the painted set, whole. Don't cut one into layers: that is the green-screen look the kit avoids. A `drawn` character is made of SVG or sprite layers (torso, limbs, weapon, hair) in a scene that is drawn by code from end to end, so the light and lines match. There, list each layer as a `file`, and use `scene track DIR SHOT`: it writes, for every frame, how far the move has got, which earlier frame each lagging part shows, the camera shake and the effects that are on. The kit has no ready-made rig for drawn fighters; the scene's own code has to move the layers.
+**Painted or drawn.** A `painted` character is animated inside the painted set, whole. Don't cut one into layers: that is the green-screen look the kit avoids. A `drawn` character is made of SVG or sprite layers (torso, limbs, weapon, hair) in a scene that is drawn by code from end to end, so the light and lines match. Give it a `rig` line and the kit draws and moves it: see "Drawn fighters". For a scene drawn by other code, `scene track DIR SHOT` writes, for every frame, how far the move has got, which earlier frame each lagging part shows, the camera shake and the effects that are on.
 
 ## A shot
 
@@ -101,15 +103,61 @@ This is `shots\03-counter-strike.json`: 72 frames at 24 fps, which are frames 0 
 
 | Effect | Settings, besides `frames` |
 |---|---|
-| `impact` | 1 or 2 frames, two flat tones, the first one inverted. No more than three in a second of film |
+| `impact` | 1 or 2 frames: the figures as solid shapes on one flat tone, the first one inverted. No more than three in a second of film |
 | `shake` | `frame` (not `frames`) of the hit, `angle` the blow travels, `travel` of the weapon during the strike in picture widths. A faster blow shakes more. Leave it out when the clip already shakes |
-| `lines` | `at` where they point, or `angle` for lines all one way; `clear` keeps them off the figure |
-| `smear` | `path` of three points, up to 4 frames; `width` |
+| `lines` | `at` where they point, or `angle` for lines all one way. They pass behind the figures; `clear` also leaves a space round `at` |
+| `smear` | `path` of three points, up to 4 frames; `width`. In a drawn shot, `who` instead: that character's arm and weapon become the smear, along the way they went |
 | `embers`, `dust` | `at`, `angle`, `spread`, `count`, `speed`, `gravity` |
 
 Angles: 0 right, 90 up, 180 left. Places are fractions of the picture, 0,0 at the top left. All effects also take `color` and `strength`, except `impact` and `shake`.
 
+**What is figure and what is set.** `lines` and `impact` need to know. `scene cut` compares the frame with the picture of the empty set, the one the shot names as `set`, and finds the set again when the camera pushed in or a video model let it drift. So `set` must be the same view as the clip. Use takes without drawn streaks or glows in them: those would count as figure. When it can't tell, it says `LOOK` and draws over everything. Then run `cutout` on those frames of the clip and save each as `takes/a.matte/0027.png` for frame 27 of `takes/a.mp4`; these win over the comparison. Look at the impact frame in `_keys.jpg` for a broken weapon or bits of the set.
+
 **Flashes.** `scene cut` measures the finished frames and refuses more than three flashes in a second (the general flash limit of WCAG 2.3.1), because they can cause seizures. It doesn't measure saturated red flashes, which have their own limit: avoid them.
+
+## Drawn fighters
+
+A character with `made: drawn` and a `rig` line is a puppet of up to 18 layers: head, torso, upper arms, forearms, hands, thighs, shins, feet, weapon, front hair, back hair and cape. Its `palette` colors the parts: `skin`, `hair`, `eyes`, `cloth`, `armor`, `trim`, `boots`, `cape`, `blade` and `grip`. `proportions` sets how many heads tall it is. The outline and shadow use `shadow` from style.md.
+
+A drawn shot has `poses` in place of clips. The shot's own `poses` say how everyone starts; a part's `poses` say where they are when it ends:
+
+```json
+{
+  "beat": "Fighter A lunges and slashes Fighter B across the chest",
+  "characters": ["fighter-b", "fighter-a"],
+  "camera": "Side view, still until the hit",
+  "frames": 72,
+  "poses": { "fighter-a": { "pose": "guard", "at": 0.24 }, "fighter-b": { "pose": "guard", "at": 0.68 } },
+  "phases": [
+    { "name": "anticipation", "frames": [0, 14], "does": "A drops into a low stance, blade trailing behind",
+      "poses": { "fighter-a": { "pose": "low", "squash": 0.1, "at": 0.22 }, "fighter-b": "parry" } },
+    { "name": "strike", "frames": [15, 17], "does": "A shoots forward, the blade comes up from below", "ease": "easeOutExpo",
+      "poses": { "fighter-a": { "pose": "slash", "at": 0.4 } } },
+    { "name": "impact", "frames": [18, 20], "does": "Blade on breastplate, all still" },
+    { "name": "follow-through", "frames": [21, 71], "does": "B slides back and slows, cape settling last",
+      "poses": { "fighter-a": [{ "arm": [100, 112], "weapon": 40 }, "guard"],
+                 "fighter-b": [{ "pose": "hit", "at": 0.8 }, { "pose": "brace", "at": 0.83 }] } }
+  ],
+  "effects": [
+    { "kind": "smear", "frames": [15, 16], "who": "fighter-a" },
+    { "kind": "lines", "frames": [15, 17], "at": [0.62, 0.45], "clear": 0.12 },
+    { "kind": "impact", "frames": [18, 18] },
+    { "kind": "shake", "frame": 18, "angle": 0, "travel": 0.4 },
+    { "kind": "embers", "frames": [21, 60], "at": [0.62, 0.45], "count": 30, "color": "accent" }
+  ]
+}
+```
+
+- **A pose** is a name, or a name with changes, or changes alone. Names: `stand`, `guard`, `low`, `draw`, `raise`, `slash`, `lunge`, `chop`, `parry`, `hit`, `brace`. A name sets everything except `at`. A list of poses shares out the part's frames.
+- **`at`** is where it stands, 0 left to 1 right. Everyone faces the others. The last name in `characters` is drawn in front.
+- **Changes:** `crouch` (0 to 0.7), `lean`, `shift` (hips forward), `head`, `feet` [back, front] and `lift` [back, front] in heads, `arm` and `off` [upper, forearm] for the weapon arm and the other one, `both` (1: both hands on the weapon), `weapon`, `rise` (a jump), `squash`, and `face`: `calm`, `glare`, `shout`, `hurt`. Arm angles: 0 hangs down, 90 forward, 180 up. Weapon angles: 0 forward, 90 up. An arm goes the way the numbers go, so -172 to 14 swings up from below.
+- **What it does by itself:** feet stay on the ground and the knees follow, hair and cape trail by the character's `lag` and swing to rest, everything stops in an `impact`, held figures breathe, and both figures are lit from the same side.
+- **`stage`** (`{"height": 0.72, "ground": 0.9}`) sets how tall a standing figure is and where the ground lies, in picture heights. Without a `set`, the background is two flat tones.
+- `scene check` says `LOOK` when no weapon is near the other figure at the hit.
+
+`scene rig DIR` writes a page of all poses and every layer as a transparent PNG in `characters/NAME/`. Show the page before `scene lock`. To replace a layer with better art, paint over its PNG without moving or resizing it, and name it in characters.md, such as `- file torso: characters/fighter-a/torso.png`. A painted `head` keeps one expression; a painted cape or tail of hair swings as one piece.
+
+The figures are simple cel drawings seen from the side. They suit a stylized short, a timing draft or a storyboard. They won't match a painted character, so don't put both in one shot.
 
 ## Timing from a tempo
 
