@@ -25,11 +25,18 @@ def test_the_badge_stays_and_follows_the_body():
     import cv2
     frames = [frame(), frame(1, 5), frame(2, 8), frame(3, 4, light=6)]
     pts = hold.area(AREA, (320, 240))
-    out, move, turn = hold.hold(cv2, frames, pts, hold.around(pts, (320, 240)))
+    out, move, turn, misfit = hold.hold(cv2, frames, pts, hold.around(pts, (320, 240)))
     for got, dx, light in zip(out, (0, 1, 2, 3), (0, 0, 0, 6)):
         assert abs(got.astype(int) - frame(dx, light=light))[95:145, 148 + dx:192].mean() < 3
         assert (got[:, :100] == frame(dx, light=light)[:, :100]).all()
+    assert len(misfit) == 4 and misfit[0] < 0.5
     assert 2.5 < move < 3.5 and turn < 1
+
+
+def test_the_picture_shows_the_worst_fitting_frames():
+    frames = [frame()] * 40
+    picture, shown = hold.before_after(frames, frames, hold.area(AREA, (320, 240)), [0.0] * 17 + [9.0] + [0.0] * 22)
+    assert 17 in shown and 0 in shown and 39 in shown and picture.shape[1] == len(shown) * 120
 
 
 def test_a_figure_that_walks_off_is_refused():

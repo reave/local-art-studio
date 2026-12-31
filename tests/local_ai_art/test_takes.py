@@ -86,6 +86,13 @@ def test_a_mouth_painted_black_is_caught():
     assert v["result"] == "look" and v["mouth_dark"] == 1 and "painted dark" in v["why"][0]
 
 
+def test_a_darker_lip_line_is_not_an_open_mouth():
+    """Measured on real takes: closed mouths reached 18 dark pixels in a 33 x 23 box, open ones 21 to 35."""
+    def rows(dark):
+        return [{"face": 1, "mouth": 0, "dark": dark, "eyes": None, "parts": {}}] * 4
+    assert [takes.verdict(rows(n), (0, 0, 33, 23))["result"] for n in (12, 18, 21, 35)] == ["pass", "pass", "look", "look"]
+
+
 def test_a_clear_eye_finds_the_face_when_the_rest_is_covered():
     import cv2
     f = picture()

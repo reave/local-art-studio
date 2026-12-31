@@ -33,7 +33,8 @@ def around(pts, size):
 
 
 def hold(cv2, frames, pts, follow):
-    """(new frames, most movement in px, most turn in degrees). HoldError when the surroundings can't be followed."""
+    """(new frames, most movement in px, most turn in degrees, misfit per frame: how far the part's rim is from what the
+    model drew there, 0-255). HoldError when the surroundings can't be followed."""
     first = frames[0]
     h, w = first.shape[:2]
     mask = np.zeros((h, w), np.uint8)
@@ -57,7 +58,7 @@ def hold(cv2, frames, pts, follow):
     if (ref > 0).sum() < 500 or g0[ref > 0].std() < 3:
         raise HoldError("too little detail around the part to follow; give --follow a larger box of stiff, detailed parts")
     cx, cy = np.mean(pts, axis=0)
-    move, turn, m, out = 0.0, 0.0, np.eye(2, 3, dtype=np.float32), []
+    move, turn, m, out, misfit = 0.0, 0.0, np.eye(2, 3, dtype=np.float32), [], []
     for i, f in enumerate(frames):
         try:
             _, m = cv2.findTransformECC(g0, grey(f), m, cv2.MOTION_EUCLIDEAN, (3, 80, 1e-6), ref, 5)
@@ -72,17 +73,21 @@ def hold(cv2, frames, pts, follow):
         part = cv2.warpAffine(first, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
         s = cv2.warpAffine(soft, m, (w, h))[..., None]
         d = f.astype(np.float32) - part
-        same = (cv2.warpAffine(rim, m, (w, h)) > 0) & (np.abs(d).max(axis=2) < 25)
+        edge = cv2.warpAffine(rim, m, (w, h)) > 0
+        misfit.append(float(np.abs(d[edge]).mean()) if edge.any() else 0.0)
+        same = edge & (np.abs(d).max(axis=2) < 25)
         if same.any():
             part += np.median(d[same], axis=0)   # follow a slow change of light
         out.append((f * (1 - s) + part * s).round().clip(0, 255).astype(np.uint8))
-    return out, move, turn
+    return out, move, turn, misfit
 
 
-def before_after(frames, held, pts, columns=9):
-    """The held area through the clip, as made above and as held below, to look for hair or cloth crossing it."""
+def before_after(frames, held, pts, misfit, columns=9, worst=3):
+    """(picture, frame numbers): the held area through the clip, as made above and as held below, to look for hair or
+    cloth crossing it. The `worst` frames, where the rim fits least, are always among them."""
     h, w = frames[0].shape[:2]
     x, y = zip(*pts)
     x0, y0, x1, y1 = max(0, min(x) - 30), max(0, min(y) - 30), min(w, max(x) + 30), min(h, max(y) + 30)
-    pick = np.unique(np.linspace(0, len(frames) - 1, min(columns, len(frames))).round().astype(int))
-    return np.vstack([np.hstack([fs[i][y0:y1, x0:x1] for i in pick]) for fs in (frames, held)])
+    even = np.linspace(0, len(frames) - 1, min(columns, len(frames))).round().astype(int)
+    pick = [int(i) for i in np.union1d(even, np.argsort(misfit)[-worst:])]
+    return np.vstack([np.hstack([fs[i][y0:y1, x0:x1] for i in pick]) for fs in (frames, held)]), pick

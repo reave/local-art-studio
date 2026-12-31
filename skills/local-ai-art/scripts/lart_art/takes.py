@@ -7,7 +7,8 @@ import numpy as np
 
 PASS, LOOK, REJECT = "pass", "look", "reject"
 MOUTH_SHARE = 0.026     # of the mouth box, redder than the skin around it
-DARK_SHARE = 0.013      # of the mouth box, much darker than the skin: some open mouths are painted black, not red
+DARK_SHARE = 0.024      # of the mouth box, much darker than the skin: some open mouths are painted black, not red.
+                        # Lower than this and a closed mouth with a darker lip line is flagged
 MOUTH_FRAMES = 5        # up to this many frames barely over it is only worth a look; twice as much in one is a reject
 PART_REJECT, PART_LOOK = 0.75, 0.90
 FACE_FOUND = 0.50       # below this the face is missing or its eyes are shut, so nothing is claimed about the mouth

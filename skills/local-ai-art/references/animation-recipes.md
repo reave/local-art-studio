@@ -95,8 +95,8 @@ A metal badge or buckle may flutter like cloth in every take. In one test of twe
 ```
 
 - **Draw the area around everywhere the part strays,** not just where it starts, or bits of the wrong one stay visible.
-- **Look at the `_held.png` it writes** (as made above, held below). Hair or cloth that crosses the area is painted over, and the command can't tell.
-- **Only for stiff parts on a figure that barely moves.** It stops when the figure moves more than 3% of the frame's width or turns more than 8 degrees. `--follow` picks the solid parts it moves with.
+- **Look at the `_held.png` it writes** (as made above, held below, with the worst-fitting frames included), then watch the clip: a slight wobble doesn't show in stills. Hair or cloth that crosses the area is painted over, and the command can't tell.
+- **Only for stiff parts on a figure that barely moves.** It stops when the figure moves more than 3% of the frame's width or turns more than 8 degrees. Leave `--follow` out at first: it then moves with the parts right beside it. A box that reaches parts further away added a slight wobble in a test. Use it when the command finds too little detail to follow.
 - It can't mend a face or a mouth. Make more takes for those.
 
 ## Seamless loops

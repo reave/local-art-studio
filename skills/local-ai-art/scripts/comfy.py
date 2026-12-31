@@ -2472,7 +2472,7 @@ def cmd_clip_hold(a):
     try:
         pts = hold.area(a.area, size)
         follow = takes.box(a.follow, size, "--follow") if a.follow else hold.around(pts, size)
-        out, move, turn = hold.hold(cv2, frames, pts, follow)
+        out, move, turn, misfit = hold.hold(cv2, frames, pts, follow)
     except (hold.HoldError, takes.TakeError) as e:
         sys.exit(str(e))
     with av.open(a.clip) as f:
@@ -2480,10 +2480,12 @@ def cmd_clip_hold(a):
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     write_frames(a.out, out, fps, crf="12", made_with=provenance.read(a.clip))
     look = os.path.splitext(a.out)[0] + "_held.png"
-    Image.fromarray(hold.before_after(frames, out, pts)).save(look)
+    picture, shown = hold.before_after(frames, out, pts, misfit)
+    Image.fromarray(picture).save(look)
     print("output", a.out)
     print(f"the part moved at most {move:.1f} px and {turn:.1f} degrees")
-    print(f"look at {look} (as made above, held below): hair or cloth that crosses the area is painted over, and bits of "
+    print(f"its edge fits worst at frame {max(range(len(misfit)), key=misfit.__getitem__)} (off by {max(misfit):.1f} of 255)")
+    print(f"look at {look} (frames {', '.join(map(str, shown))}; as made above, held below): hair or cloth that crosses the area is painted over, and bits of "
           "the old part left outside it mean the area is too small")
 
 
