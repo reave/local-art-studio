@@ -17,7 +17,7 @@ import time
 
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import shot_math  # noqa: E402
@@ -63,8 +63,9 @@ def rest_state(path, folder):
     found = {}
     for o in import_model(plain):
         keys = getattr(o.data, "shape_keys", None)
-        found[o.name] = (o.matrix_basis.copy(), {b.name: b.matrix_basis.copy() for b in o.pose.bones} if o.pose else {},
-                         {k.name: k.value for k in keys.key_blocks} if keys else {})
+        found[o.name] = (o.matrix_basis.copy(), {b.name: b.matrix_basis.copy() for b in o.pose.bones} if o.pose else {})
+        if keys:                                          # by mesh: a face with an animation comes in under another object name
+            found["mesh", o.data.name] = {k.name: k.value for k in keys.key_blocks}
     bpy.data.batch_remove([x for k in kinds for x in set(getattr(bpy.data, k)) - before[k]])     # frees the names
     os.remove(plain)
     return found
@@ -73,11 +74,12 @@ def rest_state(path, folder):
 def to_rest(objects, rest):
     for o in objects:
         if o.name in rest:
-            basis, bones, keys = rest[o.name]
+            basis, bones = rest[o.name]
             o.matrix_basis = basis
             for name, m in bones.items():
                 o.pose.bones[name].matrix_basis = m
-            for name, v in keys.items():
+        if getattr(o.data, "shape_keys", None):
+            for name, v in rest.get(("mesh", o.data.name), {}).items():
                 o.data.shape_keys.key_blocks[name].value = v
 
 
@@ -155,6 +157,19 @@ def arms_down(bones):
         bpy.context.view_layer.update()
 
 
+def follow_arms(objects, helpers):
+    """Sleeves and twist bones that a VRM ties to the arms. helpers: {bone: its turn in the file's world, x y z w, Y up}."""
+    for arm in (o for o in objects if o.type == "ARMATURE"):
+        world = arm.matrix_world.to_quaternion()
+        for name, (x, y, z, w) in helpers.items():        # parents come first
+            bone = arm.pose.bones.get(name)
+            if bone is None:
+                continue
+            turn = world.inverted() @ Quaternion((w, x, -z, y)) @ world
+            bone.matrix = Matrix.Translation(bone.head) @ (turn @ bone.bone.matrix_local.to_quaternion()).to_matrix().to_4x4()
+            bpy.context.view_layer.update()
+
+
 def place(model, frames, folder):
     """Import one model, put it where the shot file says, and return {"objects", "subject", "clips"}."""
     rest = rest_state(model["path"], folder)
@@ -173,6 +188,7 @@ def place(model, frames, folder):
     bones = human_bones(objects, model["bones"])
     if model["pose"] == "stand" and not model["clip"]:
         arms_down(bones)
+        follow_arms(objects, model["helpers"])
     pts = world_points(objects)
     if not len(pts):
         raise RuntimeError(f"{model['name']} has no visible geometry")

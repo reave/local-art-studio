@@ -2,6 +2,14 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/). The version lives in `.claude-plugin/plugin.json`. Bump it with `python tools/bump_version.py patch|minor|major`, and merging to `main` publishes a release with the built zips.
 
+## Unreleased
+
+**local-ai-art, new:** `act` makes a VRM character act. Hair and cloth swing with the movement and in wind, following the file's own spring bones and collision shapes. It blinks, looks around with the eyes ahead of the head, changes expression, and speaks a WAV recording. It adds this to any animation in the file, so a fight from `fight` gets moving hair, or to a standing, breathing pose. The character's own data isn't touched. No GPU, no Blender, no download. See `references/acting.md`.
+
+**local-ai-art, fixed:**
+- Sleeves and twist bones of VRM 1.0 characters now follow the arms in `render-shots`, `retarget` and `fight`. They stayed sticking out sideways when the arms came down.
+- `render-shots` no longer stops on a character whose face is animated.
+
 ## 0.9.0 (2026-12-31)
 
 **Not tried yet:** the 3D commands (`render-shots`, `film`, `build-model`, `retarget`, `fight`) have run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows. Look at the stills before a long render. A fight looks only as good as the animations you give it: our own test, with simple punches and kicks, passed every check and still looked stiff.

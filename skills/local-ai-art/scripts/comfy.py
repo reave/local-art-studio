@@ -49,6 +49,8 @@ Commands
                                  (exit 2 without it). Look at --still first. Uses the GPU, not ComfyUI.
   retarget MOVES.glb CHARACTER.vrm --out FILE.vrm [--clip NAME]...
                                     Put another skeleton's animations on a character. --list shows what MOVES holds.
+  act CHARACTER.vrm PLAN.json --out FILE.vrm
+                                    Swinging hair, blinks, looks, expressions and speech for a character. --list shows what it can do.
   fight FIGHT.json --out DIR        Two characters trade blows: times each hit and stands them so that it lands.
                                     Exit 1 when a blow misses or goes through (references/fight.md).
   build-model SCRIPT.py --out DIR   Run a modelling script in Blender; each collection it makes becomes a GLB.
@@ -3128,6 +3130,21 @@ def cmd_retarget(a):
     print("output", a.out)
 
 
+def cmd_act(a):
+    """Swinging hair, blinks, looks, expressions and speech for a VRM character; see lart_art.act."""
+    from lart_art import act, retarget
+    try:
+        if a.list:
+            print("\n".join(act.listing(retarget.Rig(a.character))))
+            return
+        if not a.plan or not a.out:
+            sys.exit("act: give the acting file (references/acting.md) and --out, or --list")
+        act.build(a.character, a.plan, a.out)
+    except (retarget.RetargetError, OSError) as e:
+        sys.exit(f"act: {e}")
+    print("output", a.out)
+
+
 def cmd_fight(a):
     """Two characters trade blows; see lart_art.fight."""
     from lart_art import fight, retarget
@@ -3659,6 +3676,13 @@ def main(argv=None):
     p.add_argument("--hands", choices=("fist", "relaxed", "open"), default="relaxed", help="the fingers, when the animations have none")
     p.add_argument("--list", action="store_true", help="only list the animations")
     p.set_defaults(fn=cmd_retarget)
+
+    p = sp.add_parser("act", help="make a VRM character act: swinging hair, blinks, looks, expressions, speech")
+    p.add_argument("character", help="a VRM file; it is not changed")
+    p.add_argument("plan", nargs="?", help="the acting file (references/acting.md)")
+    p.add_argument("--out", help="the new VRM file")
+    p.add_argument("--list", action="store_true", help="only say what this character can do")
+    p.set_defaults(fn=cmd_act)
 
     p = sp.add_parser("fight", help="two characters trade blows, one animation for each shot")
     p.add_argument("fight", help="the fight file (references/fight.md)")

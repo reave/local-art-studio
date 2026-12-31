@@ -125,7 +125,7 @@ Move `sun` per shot so each one is lit well. Film crews do the same, and nobody 
 
 ## What it can't do
 
-- **Acting.** It plays animations already in the file. It doesn't move one skeleton's animation to another, and it doesn't do lip sync, expressions, or hair and cloth that swing.
+- **Acting.** It plays animations already in the file. `retarget` adds movement from another skeleton (`fight.md`), and `act` adds swinging hair, blinks, expressions and speech (`acting.md`).
 - **Detail that isn't in the model.** The shading makes a good model look good. A close-up needs a face made for close-ups.
-- **A VRM's special effects.** Its colours, shadow colours and outline choices are used. Its MatCap, rim textures and spring bones are not.
+- **A VRM's special effects.** Its colours, shadow colours and outline choices are used. Its MatCap and rim textures are not.
 - Instanced copies in a `.blend` are shown, but get no outline.
