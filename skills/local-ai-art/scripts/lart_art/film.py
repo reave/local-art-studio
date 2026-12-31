@@ -609,11 +609,13 @@ def status(folder):
 
 
 # ---------------------------------------------------------------- the end
-def join(videos, out):
+def join(videos, out, comment=None):
     """Put MP4s made with the same settings one after another without encoding them again."""
     import av
     part = Path(f"{out}.part")
     with av.open(str(part), "w", format="mp4", options={"movflags": "+faststart"}) as c:
+        if comment:
+            c.metadata["comment"] = comment
         stream, offset = None, 0
         for v in videos:
             with av.open(str(v)) as src:

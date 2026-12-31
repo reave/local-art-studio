@@ -1,0 +1,16 @@
+{
+  "name": "cool",
+  "kind": "style",
+  "base": "noobai",
+  "triggers": [
+    "cool style"
+  ],
+  "strength": 0.6,
+  "commercial_output": "restricted",
+  "licence": "FAIPL",
+  "source": "https://example.com/cool",
+  "dataset_hash": "",
+  "picked_step": 0,
+  "trained": {},
+  "created": "2026-12-31T21:35:29"
+}
