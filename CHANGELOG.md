@@ -10,6 +10,8 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 - Sleeves and twist bones of VRM 1.0 characters now follow the arms in `render-shots`, `retarget` and `fight`. They stayed sticking out sideways when the arms came down.
 - `render-shots` no longer stops on a character whose face is animated.
 
+**local-ai-art, changed:** SKILL.md now keeps action off the green screen in film shots. Anyone who strikes, dodges, runs, jumps or falls is animated inside the painted set, and light, contact, outlines and feet are checked before the shot is shown.
+
 ## 0.9.0 (2026-12-31)
 
 **Not tried yet:** the 3D commands (`render-shots`, `film`, `build-model`, `retarget`, `fight`) have run with Blender 5.3 on Linux, not yet with `blender.exe` on Windows. Look at the stills before a long render. A fight looks only as good as the animations you give it: our own test, with simple punches and kicks, passed every check and still looked stiff.
