@@ -179,6 +179,29 @@ def springs(rig):
     return kept, balls
 
 
+TRUNK = (("neck", "head"), ("upperChest", "neck"), ("chest", "upperChest"), ("chest", "neck"), ("spine", "chest"), ("hips", "spine"),
+         *((s + a, s + b) for s in ("left", "right") for a, b in (("UpperArm", "LowerArm"), ("LowerArm", "Hand"),
+                                                                 ("UpperLeg", "LowerLeg"), ("LowerLeg", "Foot"))))
+
+
+def limbs(rig):
+    """Capsules measured from the body's own mesh, as (node, from, to, radius). Authors leave gaps between their collision
+    shapes, and many sleeves have none."""
+    found, b = [], rig.bones
+    if rig.skin is None:
+        return found
+    nodes, where = rig.skin
+    for bone, up in TRUNK:
+        if bone not in b or up not in b or bone in [x[0] for x in found]:
+            continue
+        p, end = where[nodes == b[bone]], _under(rig, b[bone], b[up])
+        if len(p) < 8 or not end.any():
+            continue
+        far = np.linalg.norm(p - np.clip(p @ end / (end @ end), 0, 1)[:, None] * end, axis=-1)
+        found.append((bone, np.zeros(3), end, float(np.percentile(far, 75))))
+    return [(b[bone], *rest) for bone, *rest in found]
+
+
 def _under(rig, node, below):
     """Where a bone further down the chain stands, in this bone's space."""
     at = np.zeros(3)
@@ -285,11 +308,39 @@ def swing(rig, t, r, loops, wind=None, seed=0):
     stiff, drag = np.array([j["stiff"] for j in joints], float)[:, None], np.array([j["drag"] for j in joints], float)[:, None]
     pull, fat = np.array([j["pull"] for j in joints], float), np.array([j["radius"] for j in joints], float) * size[node]
     center = np.array([j["center"] if j["center"] is not None else -1 for j in joints])
+    tubes = [rig.bones.get(s + a) for s in ("left", "right") for a in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")]
     used = sorted({b for j in joints for b in j["hits"]})
-    touch = np.array([[b in j["hits"] for b in used] for j in joints], bool).reshape(len(joints), len(used))
-    bn = np.array([balls[b][0] for b in used], int)
-    ba, bb = (np.array([balls[b][k] for b in used], float).reshape(-1, 3) for k in (1, 2))
-    br = np.array([balls[b][3] for b in used], float) * size[bn] if used else np.zeros(0)
+    solid = [balls[b] for b in used] + limbs(rig)
+    bn = np.array([x[0] for x in solid], int)
+    ba, bb = (np.array([x[k] for x in solid], float).reshape(-1, 3) for k in (1, 2))
+    # How near a strand's end and its middle may come to each shape. The end obeys the author's shapes. For the rest nobody
+    # asked, so it is never held farther away than it was modeled
+    R0, P0, _ = rig.rest()
+    start = P0[node]
+    rest_tail = start + turn(R0[node], way) * long[:, None]
+    A0, B0 = P0[bn] + turn(R0[bn], ba * size[bn, None]), P0[bn] + turn(R0[bn], bb * size[bn, None])
+    radius = np.array([x[3] for x in solid], float) * size[bn]
+    near_tail, near_mid = np.full((2, len(joints), len(solid)), -1.0)
+    room = np.maximum(radius + fat[:, None], 0)
+    collides = np.array([bool(j["hits"]) for j in joints])
+    tight = np.full(len(joints), np.inf)
+    for c in range(len(solid)):
+        for near, at0 in ((near_tail, rest_tail), (near_mid, (start + rest_tail) / 2)):
+            modeled = _gap(at0, A0[c:c + 1], B0[c:c + 1])[0][:, 0]
+            near[:, c] = np.minimum(modeled * 0.97, room[:, c])
+        if c < len(used):
+            near_tail[:, c] = radius[c] + fat
+            asked = np.array([used[c] in j["hits"] for j in joints])
+            near_tail[~asked, c] = near_mid[~asked, c] = -1
+        else:
+            near_tail[~collides, c] = near_mid[~collides, c] = -1
+            # A strand without any shapes beside an arm or a leg is a sleeve. Pushing its bones out of the limb is no help,
+            # because its cloth goes all round: it may only swing until the gap that was modeled is used up
+            if bn[c] in tubes:
+                gap = _gap(rest_tail, A0[c:c + 1], B0[c:c + 1])[0][:, 0]
+                room_left = np.maximum(gap - radius[c], 0.1 * long) / long
+                beside = ~collides & (gap < radius[c] + long) & (room_left < 1)
+                tight[beside] = np.minimum(tight[beside], np.arcsin(room_left[beside]))
     air = turn(rt._facing(rig, rig.rest()[1]), _air(wind, steps, loops, seed))        # a VRM 0 looks the other way
 
     def place(k, R, P, c):
@@ -297,25 +348,14 @@ def swing(rig, t, r, loops, wind=None, seed=0):
         ok = c >= 0
         return np.where(ok[:, None], R[k][c], STILL), np.where(ok[:, None], P[k][c], 0)
 
-    def push(tails, own, A, B):
-        """Out of every ball and capsule the chain knows. Returns the new tails and how deep they still are."""
-        if not used:
-            return tails, np.zeros(len(own))
-        for again in range(2):
-            deep = np.zeros(len(own))
-            for c in range(len(used)):
-                hit = touch[own, c]
-                if not hit.any():
-                    continue
-                line = B[c] - A[c]
-                along = np.clip(((tails - A[c]) @ line) / max(line @ line, 1e-12), 0, 1)[:, None] if line.any() else 0.0
-                out = tails - (A[c] + along * line)
-                far = np.linalg.norm(out, axis=-1)
-                in_ = np.where(hit, br[c] + fat[own] - far, 0)
-                deep = np.maximum(deep, in_)
-                if again == 0:
-                    tails = tails + unit(out) * np.maximum(in_, 0)[:, None]
-        return tails, np.maximum(deep, 0)
+    def push(tails, heads, own, A, B):
+        """Out of the shape each strand is deepest in. Returns the new tails and how deep they were."""
+        far, out = _gap(tails, A, B)
+        half, aside = _gap((tails + heads) / 2, A, B)
+        deep = np.concatenate([near_tail[own] - far, (near_mid[own] - half) * 2], 1)     # the middle moves half as far as the end
+        c, row = deep.argmax(1), np.arange(len(own))
+        by = np.maximum(deep[row, c], 0)
+        return tails + np.concatenate([out, aside], 1)[row, c] * by[:, None], by
 
     tail = prev = None
     deepest, made = 0.0, None
@@ -332,7 +372,7 @@ def swing(rig, t, r, loops, wind=None, seed=0):
             cr, cp = place(k, rot, pos, center)
             if tail is None:
                 tail = prev = turn(inv(cr), P[node] + turn(R[node], way) * long[:, None] - cp)
-            if used:
+            if len(solid):
                 A, B = P[bn] + turn(R[bn], ba * size[bn, None]), P[bn] + turn(R[bn], bb * size[bn, None])
             else:
                 A = B = None
@@ -347,17 +387,21 @@ def swing(rig, t, r, loops, wind=None, seed=0):
                 want = cp[js] + turn(cr[js], want)
                 want = want + (turn(base, way[js]) * stiff[js] + pull[js] + air[k] * (1 - 0.5 * drag[js])) / (FPS * STEP)
                 want = P[own] + unit(want - P[own]) * long[js, None]
-                for _ in range(3 if used else 0):          # out of the body, back to its length, and again
-                    want, _ = push(want, js, A, B)
+                for _ in range(5 if len(solid) else 0):    # out of the body, back to its length, and again
+                    want, _ = push(want, P[own], js, A, B)
                     want = P[own] + unit(want - P[own]) * long[js, None]
                 q = mul(rest[js], between(way[js], turn(inv(base), want - P[own])))
                 R[own] = mul(R[parents], q)
                 new[js] = turn(inv(cr[js]), want - cp[js])
                 if keep:
-                    deepest = max(deepest, float(push(want, js, A, B)[1].max(initial=0)))
+                    if len(solid):
+                        deepest = max(deepest, float(push(want, P[own], js, A, B)[1].max(initial=0)))
                     if k % STEP == 0:
                         made[k // STEP, js] = q
             prev, tail = tail, new
+    sleeves = np.isfinite(tight)
+    if sleeves.any():
+        made[:, sleeves] = _within(made[:, sleeves], rest[sleeves], tight[sleeves])
     seam = _angles(made[0], made[-1]).max()
     if loops:                                              # share out what is left, so the join can't be seen
         off = mul(made[0], inv(made[-1]))
@@ -370,6 +414,25 @@ def swing(rig, t, r, loops, wind=None, seed=0):
     return list(node), {"joints": len(joints), "colliders": len(used), "moved": float(np.degrees(_angles(made, before).max())),
                         "fastest": float(np.degrees(speed.max())), "seam": float(np.degrees(seam)), "deep": deepest,
                         "skipped": sum(b is None for b in balls)}
+
+
+def _gap(points, A, B):
+    """(distance, direction away) of every point from every capsule's middle line."""
+    line = B - A
+    along = np.clip(((points[:, None] - A) * line).sum(-1) / np.maximum((line * line).sum(-1), 1e-12), 0, 1)
+    out = points[:, None] - (A + along[..., None] * line)
+    return np.linalg.norm(out, axis=-1), unit(out)
+
+
+def _within(q, rest, most):
+    """Turns away from `rest`, eased so that they never pass `most`. Small ones stay as they are."""
+    off = mul(np.broadcast_to(inv(rest), q.shape), q)
+    off = np.where(off[..., 3:] < 0, -off, off)
+    size = np.linalg.norm(off[..., :3], axis=-1)
+    angle = 2 * np.arctan2(size, off[..., 3])
+    new = most * np.tanh(angle / most) / 2
+    turned = np.concatenate([off[..., :3] / np.maximum(size, 1e-12)[..., None] * np.sin(new)[..., None], np.cos(new)[..., None]], -1)
+    return mul(np.broadcast_to(rest, q.shape), turned)
 
 
 def _turns(steps):
@@ -472,7 +535,7 @@ def mouth(path, frames):
             s = np.exp(-d / 0.05)
             shape[f] = s / s.sum() if s.sum() > 1e-9 else np.eye(len(names))[d.argmin()]
     top = np.percentile(loud[loud > 0.02 * loud.max()], 90)
-    opened = np.clip((loud / top - 0.08) / 0.75, 0, 1) ** 0.7
+    opened = np.clip((loud / top - 0.12) / 0.8, 0, 1)
     # where no resonance was found (s, f, t) the shape is carried over from its neighbors
     known = shape.sum(-1) > 0
     if known.any():

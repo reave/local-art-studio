@@ -49,6 +49,6 @@
 ## Limits
 
 - Speech follows vowels and loudness. It doesn't know the words, so lips don't always close on M, B and P. It suits medium shots better than a long close-up.
-- Hair collides with the shapes the author placed and with nothing else: not the floor, a prop or another character. A file without spring bones doesn't swing.
+- Hair and cloth that have collision shapes in the file stay out of those, and out of the neck, trunk, arms and legs measured from the body's mesh. A sleeve without any swings only as far as the gap around the arm. Nothing stops at the floor, a prop or another character. A file without spring bones doesn't swing.
 - A face that swaps a texture or colour (some files do this for blushes or closed eyes) shows only its shape changes. The run says so with `NOTE`.
 - No tears, no tongue, and no fingers that act.

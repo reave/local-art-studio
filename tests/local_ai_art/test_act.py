@@ -190,6 +190,51 @@ def test_hair_stays_out_of_the_collision_shapes(tmp_path, old):
     assert depth(held) < 0.005
 
 
+def test_hair_stays_off_the_body_where_the_author_left_a_gap(tmp_path, monkeypatch):
+    """The only shape in the file is far away, and the wind blows the hair at the neck."""
+    char = actor(tmp_path, ball=([0, 3, 0], 0.01))
+    windy = {"name": "w", "seconds": 3, "wind": {"from": 180, "strength": 3}}
+    closest = []
+    for thick in (0, 0.06):
+        rig = rt.Rig(char)
+        neck, up = rig.bones["head"], np.array([0, 0.4, 0])
+        monkeypatch.setattr(act, "limbs", lambda r: [(neck, -up, up * 0, thick)] if thick else [])  # noqa: B023
+        out, _ = run(tmp_path, char, windy)
+        rot, pos = out.pose("w")
+        ends = [k["name"] for k in out.g["nodes"]]
+        points = np.stack([pos[:, ends.index(f"hair{i}")] for i in range(1, 5)], 1)
+        a, b = (pos[:, neck] + rt.turn(rot[:, neck], up * k) for k in (-1, 0))
+        closest.append(min(act._gap(p, x[None], y[None])[0].min() for p, x, y in zip(points, a, b)))
+    assert closest[0] < 0.05 and closest[1] > 0.058
+
+
+def test_a_sleeve_swings_less_than_the_gap_round_the_arm(tmp_path, monkeypatch):
+    char = actor(tmp_path)
+    g, rest = parts(char)
+    sleeve = next(i for i, k in enumerate(g["nodes"]) if k["name"] == "sleeve")
+    first = len(g["nodes"])
+    g["nodes"] += [{"name": "cuff", "translation": [0, 0.05, 0], "children": [first + 1]}, {"name": "hem", "translation": [0.2, 0, 0]}]
+    g["nodes"][sleeve]["children"] = [first]
+    g["extensions"]["VRMC_springBone"]["springs"].append({"joints": [{"node": first, "stiffness": 0.3}, {"node": first + 1}]})
+    save(char, g, rest)
+    most = []
+    for thick in (0, 0.03):
+        monkeypatch.setattr(act, "limbs", lambda r: [(r.bones["leftUpperArm"], np.zeros(3), r.t[r.bones["leftLowerArm"]], thick)] if thick else [])  # noqa: B023
+        out, _ = run(tmp_path, char, {"name": "w", "seconds": 3, "wind": {"from": 0, "strength": 3}})
+        q = out.local("w")[1][:, first]
+        most.append(np.degrees(act._angles(q, np.broadcast_to(out.r[first], q.shape)).max()))
+    room = np.degrees(np.arcsin((0.05 - 0.03) / 0.2))
+    assert most[0] > 2 * room and 1 < most[1] <= room + 0.01
+
+
+def test_limbs_are_measured_from_the_mesh(tmp_path, monkeypatch):
+    rig = rt.Rig(actor(tmp_path))
+    arm, along = rig.bones["leftUpperArm"], rig.t[rig.bones["leftLowerArm"]]
+    side = rt.unit(np.cross(along, [0, 0, 1]))
+    monkeypatch.setattr(rt.Rig, "skin", (np.full(40, arm), np.linspace(0, 1, 40)[:, None] * along + 0.04 * side))
+    assert [(n, round(r, 4)) for n, _, _, r in act.limbs(rig)] == [(arm, 0.04)]
+
+
 def test_wind_blows_away_from_where_it_comes(tmp_path):
     for side, sign in ((90, -1), (-90, 1)):
         rig, _ = run(tmp_path, actor(tmp_path), {"name": "x", "wind": {"from": side, "strength": 2}})
