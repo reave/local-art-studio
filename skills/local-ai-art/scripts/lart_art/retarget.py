@@ -156,12 +156,23 @@ class Rig:
 
     def _numbers(self, i):
         a = self.g["accessors"][i]
-        v = self.g["bufferViews"][a["bufferView"]] if "bufferView" in a else None
-        if v is None or "sparse" in a or v.get("byteStride") or (a["componentType"] != 5126 and a.get("normalized")):
+        v = self.g["bufferViews"][a["bufferView"]] if "bufferView" in a else {}
+        few = a.get("sparse")                              # only the entries that aren't zero, usual for faces
+        if (not v and not few) or v.get("byteStride") or (a["componentType"] != 5126 and a.get("normalized")):
             raise RetargetError(f"{self.path.name}: its numbers are packed in a way this can't read. Export it again without compression")
         n = TYPES[a["type"]]
-        kind = {5121: "<u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[a["componentType"]]
-        return np.frombuffer(self.bin, kind, a["count"] * n, v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, n).astype(float)
+
+        def read(view, kind, count, wide, start):
+            kind = {5121: "<u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}[kind]
+            return np.frombuffer(self.bin, kind, count * wide, view.get("byteOffset", 0) + start).reshape(-1, wide)
+
+        out = read(v, a["componentType"], a["count"], n, a.get("byteOffset", 0)).astype(float) if v else np.zeros((a["count"], n))
+        if few:
+            at, new = few["indices"], few["values"]
+            views = self.g["bufferViews"]
+            out[read(views[at["bufferView"]], at["componentType"], few["count"], 1, at.get("byteOffset", 0))[:, 0]] = \
+                read(views[new["bufferView"]], a["componentType"], few["count"], n, new.get("byteOffset", 0))
+        return out
 
     @functools.cached_property
     def skin(self):

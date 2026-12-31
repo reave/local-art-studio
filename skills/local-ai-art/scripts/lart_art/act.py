@@ -179,6 +179,7 @@ def springs(rig):
     return kept, balls
 
 
+FASTEST = math.radians(300)                                # a second, for one strand against the one it hangs on
 TRUNK = (("neck", "head"), ("upperChest", "neck"), ("chest", "upperChest"), ("chest", "neck"), ("spine", "chest"), ("hips", "spine"),
          *((s + a, s + b) for s in ("left", "right") for a, b in (("UpperArm", "LowerArm"), ("LowerArm", "Hand"),
                                                                  ("UpperLeg", "LowerLeg"), ("LowerLeg", "Foot"))))
@@ -313,8 +314,8 @@ def swing(rig, t, r, loops, wind=None, seed=0):
     solid = [balls[b] for b in used] + limbs(rig)
     bn = np.array([x[0] for x in solid], int)
     ba, bb = (np.array([x[k] for x in solid], float).reshape(-1, 3) for k in (1, 2))
-    # How near a strand's end and its middle may come to each shape. The end obeys the author's shapes. For the rest nobody
-    # asked, so it is never held farther away than it was modeled
+    # How near a strand's end and its middle may come to each shape. The author's shapes are for
+    # the end alone. Nobody asked for the rest, so it is never held farther away than it was modeled
     R0, P0, _ = rig.rest()
     start = P0[node]
     rest_tail = start + turn(R0[node], way) * long[:, None]
@@ -330,8 +331,8 @@ def swing(rig, t, r, loops, wind=None, seed=0):
             near[:, c] = np.minimum(modeled * 0.97, room[:, c])
         if c < len(used):
             near_tail[:, c] = radius[c] + fat
-            asked = np.array([used[c] in j["hits"] for j in joints])
-            near_tail[~asked, c] = near_mid[~asked, c] = -1
+            near_tail[[used[c] not in j["hits"] for j in joints], c] = -1
+            near_mid[:, c] = -1
         else:
             near_tail[~collides, c] = near_mid[~collides, c] = -1
             # A strand without any shapes beside an arm or a leg is a sleeve. Pushing its bones out of the limb is no help,
@@ -358,6 +359,7 @@ def swing(rig, t, r, loops, wind=None, seed=0):
         return tails + np.concatenate([out, aside], 1)[row, c] * by[:, None], by
 
     tail = prev = None
+    aim = way.copy()                                       # where each strand pointed a step ago, seen from what it hangs on
     deepest, made = 0.0, None
     rest = rig.r[node]
     # the first pass settles the hair, so that a shot doesn't open with it dropping. A loop needs a few to come round
@@ -386,12 +388,16 @@ def swing(rig, t, r, loops, wind=None, seed=0):
                 want = tail[js] + (tail[js] - prev[js]) * (1 - drag[js])
                 want = cp[js] + turn(cr[js], want)
                 want = want + (turn(base, way[js]) * stiff[js] + pull[js] + air[k] * (1 - 0.5 * drag[js])) / (FPS * STEP)
-                want = P[own] + unit(want - P[own]) * long[js, None]
+                # A light strand that a gust turns over would whip round in a few frames, which reads as a snap: the air holds it
+                want = turn(inv(base), unit(want - P[own]))
+                want = turn(_within(between(aim[js], want), STILL, FASTEST / (FPS * STEP)), aim[js])
+                want = P[own] + turn(base, want) * long[js, None]
                 for _ in range(5 if len(solid) else 0):    # out of the body, back to its length, and again
                     want, _ = push(want, P[own], js, A, B)
                     want = P[own] + unit(want - P[own]) * long[js, None]
                 q = mul(rest[js], between(way[js], turn(inv(base), want - P[own])))
                 R[own] = mul(R[parents], q)
+                aim[js] = turn(inv(base), unit(want - P[own]))
                 new[js] = turn(inv(cr[js]), want - cp[js])
                 if keep:
                     if len(solid):
@@ -550,6 +556,44 @@ def mouth(path, frames):
     return {v: opened * shape[:, i] * 0.9 for i, v in enumerate(names)}, opened
 
 
+def _silent(rig, can, name):
+    """The binds of an expression without its mouth, so that a smile doesn't hold the mouth open in speech. Many files make a
+    whole face one shape and keep its brows, eyes and mouth as shapes of their own too: those are found by what they move.
+    The binds as they are when it leaves the mouth alone, None when its mouth can't be taken out."""
+    out = []
+    for node, target, weight in can[name]["binds"]:
+        mesh = rig.g["meshes"][rig.g["nodes"][node]["mesh"]]
+        vowels = [t for v in VOWELS if v in can for n, t, _ in can[v]["binds"] if n == node]
+        if not vowels:
+            out.append((node, target, weight))
+            continue
+        try:
+            own = list(dict.fromkeys(tuple(t.get("POSITION", -1) for t in p["targets"]) for p in mesh["primitives"]))
+            moves = np.concatenate([np.stack([rig._numbers(i) if i >= 0 else np.zeros_like(rig._numbers(max(k))) for i in k])
+                                    for k in own if max(k) >= 0], 1)
+        except RetargetError:
+            return None
+        far = np.linalg.norm(moves, axis=-1)
+        lips = (far[vowels] > 0.02 * far[vowels].max()).any(0)
+        if np.linalg.norm(far[target, lips]) < 0.1 * np.linalg.norm(far[vowels][:, lips], axis=-1).max():
+            out.append((node, target, weight))
+            continue
+        left, parts = moves[target].copy(), []
+        whole = np.linalg.norm(left[~lips])
+        pick = [t for t in range(len(moves)) if t != target and 0 < far[t].max() and (far[t, lips] ** 2).sum() < 0.1 * (far[t] ** 2).sum()]
+        while pick and np.linalg.norm(left[~lips]) > 0.02 * whole:
+            wrong = [np.linalg.norm((left - moves[t])[far[t] > 1e-5]) / np.linalg.norm(moves[t]) for t in pick]
+            k = int(np.argmin(wrong))
+            if wrong[k] > 0.25:
+                break
+            left -= moves[pick[k]]
+            parts.append((node, pick.pop(k), weight))
+        if np.linalg.norm(left[~lips]) > 0.3 * whole:
+            return None
+        out += parts
+    return out
+
+
 def face(rig, clip, frames, say):
     """{node: weights of all its shapes for every frame} and facts."""
     can = expressions(rig)
@@ -558,7 +602,7 @@ def face(rig, clip, frames, say):
     lost = sorted({a for a in asked if a not in usable})
     if lost:
         raise ActError(f"{rig.path.name} has no shapes for {', '.join(lost)}. It can show: {', '.join(sorted(usable - MOUTH - LOOK)) or 'nothing'}")
-    value, notes, facts = {}, [], {"blinks": 0, "open": None}
+    value, notes, facts, talk, quiet = {}, [], {"blinks": 0, "open": None}, np.zeros(frames), {}
     for name in sorted(set(asked)):
         value[name] = _track(clip["face"], frames, lambda k: k["amount"] if k["is"] == name else 0.0, 0)  # noqa: B023
         if can[name]["more"]:
@@ -581,6 +625,12 @@ def face(rig, clip, frames, say):
             v = v if v in have else spare
             value[v] = np.minimum(value.get(v, 0) + x, 1)
         facts["open"] = float((opened > 0.15).mean())
+        now, heard = np.arange(frames) / FPS, np.flatnonzero(opened > 0.02) / FPS
+        talk = _smooth((now - heard[0]) / 0.2 + 1) * _smooth((heard[-1] - now) / 0.2 + 1)
+        for name in sorted(set(asked) - MOUTH):
+            quiet[name] = _silent(rig, can, name)
+            if quiet[name] is None:
+                notes.append(f"{name} moves the mouth as well and can't be taken apart in this file, so it may hold the mouth in speech")
     for name, x in _look(rig, clip, frames, can).items():
         value[name] = x
     # a face may forbid what would break it: a closed-eye smile must not blink as well
@@ -590,16 +640,23 @@ def face(rig, clip, frames, say):
         left = np.ones(frames)
         for k, v in strong.items():
             how = can[k]["stops"][group] if k not in names else "none"
+            if group == "Mouth" and quiet.get(k) not in (None, can[k]["binds"]):
+                v = v * (1 - talk)                         # its mouth is out of the way by then  # noqa: PLW2901
             left = left * ((v <= 0) if how == "block" else 1 - np.clip(v, 0, 1) if how == "blend" else 1)
         held.update(dict.fromkeys(names, left))
     out = {}
     for name, v in strong.items():
-        for node, target, weight in can[name]["binds"]:
+        binds, calm = can[name]["binds"], quiet.get(name)
+        if calm is None or calm == binds:
+            shares = [(b, 1) for b in binds]
+        else:                                              # all of it in silence, without its mouth in speech
+            shares = [(b, 1 - talk) for b in binds] + [(b, talk) for b in calm]
+        for (node, target, weight), share in shares:
             if node not in out:
                 mesh = rig.g["meshes"][rig.g["nodes"][node]["mesh"]]
                 base = rig.g["nodes"][node].get("weights") or mesh.get("weights") or [0] * len(mesh["primitives"][0]["targets"])
                 out[node] = np.repeat(np.array(base, float)[None], frames, 0)
-            out[node][:, target] += v * held.get(name, 1) * weight
+            out[node][:, target] += v * share * held.get(name, 1) * weight
     for node in out:
         out[node] = np.clip(out[node], 0, 1)
     for x in notes:

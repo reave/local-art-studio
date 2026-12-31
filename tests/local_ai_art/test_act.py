@@ -313,6 +313,50 @@ def test_faces_ease_in_and_hand_over(tmp_path):
     assert np.abs(np.diff(w)).max() < 0.15
 
 
+def shaped(path, moves):
+    """Gives the made-up face real shapes: {name of the shape: [x of six points]}, stored the sparse way."""
+    g, rest = parts(path)
+    views, numbers = g["bufferViews"], g["accessors"]
+    targets = []
+    for x in moves.values():
+        at = np.flatnonzero(x)
+        for data, kind in ((at.astype("<u2"), 0), (np.c_[np.array(x)[at], at * 0, at * 0].astype("<f4"), 1)):
+            raw = data.tobytes() + b"\0" * (-data.nbytes % 4)
+            views.append({"buffer": 0, "byteOffset": len(rest) - 8, "byteLength": data.nbytes})
+            rest += raw
+        numbers.append({"componentType": 5126, "count": 6, "type": "VEC3",
+                        "sparse": {"count": len(at), "indices": {"bufferView": len(views) - 2, "componentType": 5123}, "values": {"bufferView": len(views) - 1}}})
+        targets.append({"POSITION": len(numbers) - 1})
+    g["meshes"][1]["primitives"][0]["targets"] = targets
+    g["buffers"][0]["byteLength"] = len(rest) - 8
+    save(path, g, struct.pack("<II", len(rest) - 8, 0x004E4942) + rest[8:])
+
+
+@pytest.mark.parametrize("apart", [True, False])
+def test_a_smile_lets_go_of_the_mouth_in_speech(tmp_path, apart):
+    """Points 0 to 2 are the eyes, 3 to 5 the lips. `happy` moves both; `lookLeft` stands in for its eyes alone."""
+    char = actor(tmp_path)
+    vowel = [0, 0, 0, 1, 1, 1]
+    shaped(char, {"blink": [0, 3, 0, 0, 0, 0], "happy": [1, 1, 1, 0.8, 0.8, 0.8], **dict.fromkeys(("aa", "ih", "ou", "ee", "oh"), vowel),
+                  "lookLeft": [1, 1, 1, 0, 0, 0] if apart else [0, 0, 9, 0, 0, 0]})
+    voice(tmp_path / "v.wav", None, None, "aa", "aa", None, None, None)
+    rig, said = run(tmp_path, char, {"name": "x", "say": "v.wav", "blink": False, "face": [{"at": 0, "is": "happy", "amount": 0.6}]})
+    w = weights(rig, "x")
+    happy, eyes = w[:, FACES.index("happy")], w[:, FACES.index("lookLeft")]
+    if apart:
+        assert happy[45] < 0.01 and abs(eyes[45] - 0.6) < 0.01
+        assert abs(happy[-1] - 0.6) < 0.01 and eyes[-1] < 0.01
+    else:
+        assert abs(happy[45] - 0.6) < 0.01 and eyes.max() == 0
+    assert ("can't be taken apart" in said) is not apart
+
+
+def test_no_strand_whips_round(tmp_path):
+    rig, _ = run(tmp_path, actor(tmp_path, clips=[spin(still=0.5)]), {"name": "x", "base": "Spin", "wind": {"from": 60, "strength": 4}})
+    q = rig.local("x")[1][:, [bone(rig, f"hair{i}") for i in range(4)]]
+    assert np.degrees(act._angles(q[1:], q[:-1])).max() <= math.degrees(act.FASTEST) / rt.FPS + 0.1
+
+
 def test_a_face_that_shuts_the_eyes_stops_the_blinks(tmp_path):
     clip = {"name": "x", "seconds": 10, "face": [{"at": 0, "is": "happy", "over": 0.01}]}
     rig, _ = run(tmp_path, actor(tmp_path, happy={"overrideBlink": "block"}), clip)
