@@ -33,6 +33,8 @@ Commands
                                  only (--fps, --scale N or --size WxH, --bg RRGGBB). No GPU.
   layer-start / layer-shot       A character on green, then her clip over one fixed painting of the set, so the
                                  background can't change during the shot. No GPU.
+  clip-hold CLIP --area "X,Y X,Y X,Y ..." --out   Keep one stiff part (an emblem, a buckle) as in the first frame,
+                                 when the model flutters it. No GPU.
   clip-check CLIP... --start P --mouth X,Y,W,H   Compare takes of one near-still shot with its start picture: mouth
                                  opening, named parts (--part NAME=X,Y,W,H), eyes. Exit 1 when all are rejected.
   cut-cycle / loop-repick / repaint / repaint-sprite   take --guard [--accept "why"]: the result is checked
@@ -2452,6 +2454,41 @@ def cmd_layer_shot(a):
 
 
 # ---------------------------------------------------------------- pixelate
+def cmd_clip_hold(a):
+    """Lay a stiff part from the clip's first frame over every frame, moved with the body."""
+    import lart_art
+    cv2 = lart_art.require_cv2("clip-hold")
+    import av
+    from PIL import Image
+    from lart_art import hold, provenance, takes
+    if not a.out.lower().endswith(".mp4"):
+        sys.exit("--out must be a .mp4 file")
+    if os.path.abspath(a.out) == os.path.abspath(a.clip):
+        sys.exit("--out is the clip itself; pick another name")
+    frames = _clip_frames(a.clip)
+    if not frames:
+        sys.exit(f"{a.clip} has no frames")
+    size = frames[0].shape[1], frames[0].shape[0]
+    try:
+        pts = hold.area(a.area, size)
+        follow = takes.box(a.follow, size, "--follow") if a.follow else hold.around(pts, size)
+        out, move, turn, misfit = hold.hold(cv2, frames, pts, follow)
+    except (hold.HoldError, takes.TakeError) as e:
+        sys.exit(str(e))
+    with av.open(a.clip) as f:
+        fps = f.streams.video[0].average_rate or 16
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    write_frames(a.out, out, fps, crf="12", made_with=provenance.read(a.clip))
+    look = os.path.splitext(a.out)[0] + "_held.png"
+    picture, shown = hold.before_after(frames, out, pts, misfit)
+    Image.fromarray(picture).save(look)
+    print("output", a.out)
+    print(f"the part moved at most {move:.1f} px and {turn:.1f} degrees")
+    print(f"its edge fits worst at frame {max(range(len(misfit)), key=misfit.__getitem__)} (off by {max(misfit):.1f} of 255)")
+    print(f"look at {look} (frames {', '.join(map(str, shown))}; as made above, held below): hair or cloth that crosses the area is painted over, and bits of "
+          "the old part left outside it mean the area is too small")
+
+
 def cmd_clip_check(a):
     """Rank takes of one shot by how well they keep the start picture's mouth, eyes and named parts."""
     import lart_art
@@ -3439,6 +3476,14 @@ def main(argv=None):
                    help="which part of an enlarged or wider set to show: 0,0 top left, 1,1 bottom right (default 0.5,0.5)")
     p.add_argument("--wrap", type=float, default=0.35, help="how much of the set's light falls on the figure's edges, 0-1 (default 0.35)")
     p.set_defaults(fn=cmd_layer_shot)
+
+    p = sp.add_parser("clip-hold", help="keep one stiff part as in the clip's first frame (needs OpenCV, no GPU)")
+    p.add_argument("clip", metavar="CLIP", help="a clip in which the figure stays almost still")
+    p.add_argument("--area", required=True, metavar="CORNERS",
+                   help="corners around everywhere the part strays, in pixels: \"652,462 728,410 787,520 700,616\"")
+    p.add_argument("--follow", metavar="X,Y,W,H", help="box of stiff parts that carry it (default: the surroundings)")
+    p.add_argument("--out", required=True, help="the .mp4 to write; a _held.png to look at goes beside it")
+    p.set_defaults(fn=cmd_clip_hold)
 
     p = sp.add_parser("clip-check", help="which takes kept the mouth shut and the costume the same (needs OpenCV, no GPU)")
     p.add_argument("clip", nargs="+", metavar="CLIP", help="takes of the same shot, from the same start picture")
