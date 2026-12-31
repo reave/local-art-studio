@@ -37,6 +37,8 @@ Commands
                                  when the model flutters it. No GPU.
   clip-check CLIP... --start P --mouth X,Y,W,H   Compare takes of one near-still shot with its start picture: mouth
                                  opening, named parts (--part NAME=X,Y,W,H), eyes. Exit 1 when all are rejected.
+  strike-cut --pull CLIP:A-B --stab CLIP:A-B --out   Time a thrust or blow so it reads as a strike: quick pull-back,
+                                 hold, a stab of 3 frames, a held full reach. No GPU.
   cut-cycle / loop-repick / repaint / repaint-sprite   take --guard [--accept "why"]: the result is checked
                                  before it may replace the kept file (see `guard`).
   batch     JOBS.json --out DIR --manifest M.json   Many images from a jobs file; every model's licence is checked
@@ -2491,6 +2493,58 @@ def cmd_clip_hold(a):
           "the old part left outside it mean the area is too small")
 
 
+def cmd_strike_cut(a):
+    """Cut a pull-back, a hold, a fast stab and a held reach out of finished clips."""
+    from PIL import Image, ImageDraw
+    from lart_art import provenance, strike
+    if not a.out.lower().endswith(".mp4"):
+        sys.exit("--out must be a .mp4 file")
+    try:
+        parts = {n: strike.part(getattr(a, n), f"--{n}") for n in ("pull", "stab", "reach", "recover") if getattr(a, n)}
+        if any(os.path.abspath(c) == os.path.abspath(a.out) for c, _, _ in parts.values()):
+            sys.exit("--out is one of the clips; pick another name")
+        clips = {c: _clip_frames(c) for c in {p[0] for p in parts.values()}}
+        for n, (c, first, last) in parts.items():
+            if max(first, last) >= len(clips[c]):
+                raise strike.StrikeError(f"--{n}: {c} has frames 0 to {len(clips[c]) - 1}")
+        sizes = {f[0].shape[1::-1] for f in clips.values()}
+        if len(sizes) > 1:
+            raise strike.StrikeError("the clips differ in size: " + ", ".join(f"{w}x{h}" for w, h in sorted(sizes)))
+        ends = {n: p[1:] for n, p in parts.items()}
+        rows = strike.plan(ends["pull"], ends["stab"], ends.get("reach"), ends.get("recover"), a.fps,
+                           a.pull_for, a.hold_for, a.stab_for, a.reach_for)
+    except strike.StrikeError as e:
+        sys.exit(str(e))
+    frames = [clips[parts[src][0]][i] for _, src, i in rows]
+    jumps = strike.joins(rows, frames)
+    if not a.still_camera:
+        frames = strike.camera(frames, next(i for i, r in enumerate(rows) if r[0] == "reach"))
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    made = {m for c in clips for m in (provenance.read(c) if os.path.isfile(c) else [])}
+    write_frames(a.out, frames, a.fps, crf="12", made_with=made)
+    look = os.path.splitext(a.out)[0] + "_strike.jpg"
+    shown = strike.key_frames(rows)
+    cols, tw = 4, 480
+    th = round(tw * frames[0].shape[0] / frames[0].shape[1])
+    page = Image.new("RGB", (cols * tw, -(-len(shown) // cols) * (th + 18)), (20, 20, 20))
+    d = ImageDraw.Draw(page)
+    for k, i in enumerate(shown):
+        x, y = k % cols * tw, k // cols * (th + 18)
+        page.paste(Image.fromarray(frames[i]).resize((tw, th)), (x, y + 18))
+        d.text((x + 4, y + 3), f"{i} {rows[i][0]}", fill=(255, 255, 255))
+    page.save(look, quality=88)
+    print("output", a.out)
+    count = {n: sum(r[0] == n for r in rows) for n in ("stance", "pull", "hold", "stab", "reach", "recover")}
+    print(f"{len(rows)} frames at {a.fps} fps: " + ", ".join(f"{n} {c}" for n, c in count.items()))
+    if count["stab"] / a.fps > strike.SLOWEST_STAB:
+        print(f"note: the stab lasts {count['stab'] / a.fps:.2f} s; past {strike.SLOWEST_STAB} s it looks like a slide")
+    if not a.reach:
+        print("note: full reach is one frozen picture; give --reach a clip that settles from it, so hair and cloth keep moving")
+    for i, before, after, change in jumps:
+        print(f"join at frame {i} ({before} to {after}): changes by {change:.1f} of 255")
+    print(f"look at {look} for armor, face, eyes or weapon that change between parts, then watch the clip")
+
+
 def cmd_clip_check(a):
     """Rank takes of one shot by how well they keep the start picture's mouth, eyes and named parts."""
     import lart_art
@@ -3501,6 +3555,20 @@ def main(argv=None):
     p.add_argument("--follow", metavar="X,Y,W,H", help="box of stiff parts that carry it (default: the surroundings)")
     p.add_argument("--out", required=True, help="the .mp4 to write; a _held.png to look at goes beside it")
     p.set_defaults(fn=cmd_clip_hold)
+
+    p = sp.add_parser("strike-cut", help="time a thrust or blow so it reads as a strike (no GPU)")
+    p.add_argument("--pull", required=True, metavar="CLIP:A-B", help="the pull-back: from her stance to drawn back")
+    p.add_argument("--stab", required=True, metavar="CLIP:A-B", help="from drawn back (A, also the hold) to full reach (B)")
+    p.add_argument("--reach", metavar="CLIP:A-B", help="settling at full reach (default: the stab's last frame, frozen)")
+    p.add_argument("--recover", metavar="CLIP:A-B", help="back to her stance (default: the stab, then the pull-back, in reverse)")
+    p.add_argument("--fps", type=int, default=24, choices=range(8, 61), metavar="FPS", help="8 to 60 (default 24)")
+    p.add_argument("--pull-for", type=float, default=0.33, metavar="SECONDS", help="default 0.33")
+    p.add_argument("--hold-for", type=float, default=0.33, metavar="SECONDS", help="drawn back and still (default 0.33)")
+    p.add_argument("--stab-for", type=float, default=0.13, metavar="SECONDS", help="default 0.13, 3 frames at 24 fps")
+    p.add_argument("--reach-for", type=float, default=0.6, metavar="SECONDS", help="held at full reach (default 0.6)")
+    p.add_argument("--still-camera", action="store_true", help="no push-in and shake at the hit")
+    p.add_argument("--out", required=True, help="the .mp4 to write; a _strike.jpg to look at goes beside it")
+    p.set_defaults(fn=cmd_strike_cut)
 
     p = sp.add_parser("clip-check", help="which takes kept the mouth shut and the costume the same (needs OpenCV, no GPU)")
     p.add_argument("clip", nargs="+", metavar="CLIP", help="takes of the same shot, from the same start picture")

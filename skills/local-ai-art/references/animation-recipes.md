@@ -10,6 +10,7 @@ Clips, seamless loops, walk-cycle strips and the asset guard that keeps a good s
 - A set that can't change: `layer-start` and `layer-shot`
 - Pick the best of several takes: `clip-check`
 - Hold a stiff part still: `clip-hold`
+- A thrust or blow that reads as a strike: `strike-cut`
 - Seamless loops
 - Walk cycles: `cut-cycle`
 - The guarded walk-strip sequence
@@ -98,6 +99,27 @@ A metal badge or buckle may flutter like cloth in every take. In one test of twe
 - **Look at the `_held.png` it writes** (as made above, held below, with the worst-fitting frames included), then watch the clip: a slight wobble doesn't show in stills. Hair or cloth that crosses the area is painted over, and the command can't tell.
 - **Only for stiff parts on a figure that barely moves.** It stops when the figure moves more than 3% of the frame's width or turns more than 8 degrees. Leave `--follow` out at first: it then moves with the parts right beside it. A box that reaches parts further away added a slight wobble in a test. Use it when the command finds too little detail to follow.
 - It can't mend a face or a mouth. Make more takes for those.
+
+## A thrust or blow that reads as a strike: `strike-cut`
+
+A video model moves a weapon at an even speed. However far it travels, that looks like changing stance. In a real strike the pull-back is quick, the weapon waits drawn back, the stab takes three or four frames, and full reach is held.
+
+1. **Find the poses.** Animate the whole move once from the approved picture as a sketch, and pick its two best frames: furthest back, and full reach. The striking arm should go from folded to nearly straight, with the shoulder turned and the body dropped behind the weapon.
+2. **Paint both as clean pictures** in the final set, with `img2img` and a mask or by hand. Hold them against the approved picture at full size: face, emblems, belt, weapon head, eye color. Paint the expression too: a glare drawn back, a shout at full reach. For a face, crop around the head, enlarge to 1024, mask only the face and use `--denoise` 0.35 to 0.5 (0.55 drifted). Don't leave a hand-drawn mouth in the picture.
+3. **Animate only the stab,** drawn back to full reach. In one test 17 frames held up, and most takes of 25 frames or more broke the weapon or shifted the colors.
+4. **Cut it:**
+
+```powershell
+& $comfy animate --large --image shot\back.png --end-image shot\reach.png --frames 17 --prompt "She stabs the lance forward." --out shot
+& $comfy strike-cut --pull shot\sketch.mp4:16-28 --stab shot\video_00080_.mp4:0-6 --reach shot\video_00080_.mp4:6-12 --out shot\strike.mp4
+```
+
+- **The times** are 0.33 s pull-back, 0.33 s hold, 0.13 s stab and 0.6 s at full reach, changed with `--pull-for`, `--hold-for`, `--stab-for` and `--reach-for`. The stab speeds up towards the hit.
+- **End the stab where the arm is first straight,** often well before the clip's last frame, and give `--reach` the frames after it, where only hair and cape settle. Without `--reach` she freezes.
+- **`--recover`** defaults to the stab, then the pull-back, in reverse. The stance is held for a third of a second at both ends.
+- **At the hit the camera pushes in and shakes** for a few frames. `--still-camera` turns that off.
+- **Look at the `_strike.jpg` it writes.** It shows the ends of every part and all stab frames. The command prints how much the picture changes at each join, but can't tell a new buckle or another eye color from movement.
+- **The parts come from clips of one painting in one set.** Different sizes are refused.
 
 ## Seamless loops
 
