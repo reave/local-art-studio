@@ -304,6 +304,16 @@ def check_licences(models, commercial):
 
 
 # ---------------------------------------------------------------- rendering
+def _hanging(path):
+    """How the bones that follow the arms (sleeves, twist bones) turn when render_shots.py lowers them."""
+    from lart_art import retarget
+    try:
+        rig = retarget.Rig(path)
+        return retarget.hanging(rig) if retarget.helpers(rig) else {}
+    except (retarget.RetargetError, KeyError):
+        return {}
+
+
 def job_for(film, shot, work, still, seconds_left, samples, save_blend):
     """The JSON job render_shots.py reads, for one shot."""
     last = shot["frames"] - 1
@@ -312,6 +322,7 @@ def job_for(film, shot, work, still, seconds_left, samples, save_blend):
         v = m.get("vrm") or {}
         clip = shot["clips"].get(m["name"], m["clip"])
         models.append({**m, "path": str(m["staged"]), "clip": clip, "bones": v.get("bones", {}),
+                       "helpers": _hanging(m["staged"]) if v and m["pose"] == "stand" and not clip else {},
                        "materials": v.get("materials", {}), "front": v.get("front", 0),
                        "turn": m["turn"] + v.get("front", 0), "pose": m["pose"] if v else "file", "vrm": None, "staged": None})
     return {"name": shot["name"], "out": str(work), "size": film["size"], "fps": film["fps"], "frames": shot["frames"],

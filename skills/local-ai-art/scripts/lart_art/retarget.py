@@ -31,6 +31,7 @@ NAMES = {
 NEEDED = ["hips", "head"] + [s + b for s in ("left", "right") for b in ("UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot")]
 ORDER = ["hips", "spine", "chest", "upperChest", "neck", "head"] + [
     s + b for s in ("left", "right") for b in ("Shoulder", "UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot", "Toes")]
+STILL = np.array([0, 0, 0, 1.0])
 CURL = {"fist": (80, 95, 60), "relaxed": (20, 25, 15), "open": (0, 0, 0)}
 
 
@@ -227,6 +228,10 @@ class Rig:
 
     def pose(self, clip):
         """(world rotations, world positions) for every frame of one animation, FPS a second."""
+        return self.world(*self.local(clip))[:2]
+
+    def local(self, clip):
+        """(translations, rotations) of every bone in its parent's space, for every frame of one animation."""
         a = self.g["animations"][self.clips().index(clip)]
         tracks = []
         for c in a["channels"]:
@@ -253,7 +258,7 @@ class Rig:
                 r[:, node] = unit(a0 + (b0 - a0) * f)
             else:
                 t[:, node] = a0 + (b0 - a0) * f
-        return self.world(t, r)[:2]
+        return t, r
 
 
 def _plain(name):
@@ -265,6 +270,60 @@ def _plain(name):
         side = "left" if next(x for x in m.groups() if x).lower() in ("l", "left") else "right"
         n = n[:m.start()] + n[m.end():]
     return side, re.sub(r"[^a-z0-9]", "", n.lower())
+
+
+def helpers(rig):
+    """VRM 1.0 helper bones that copy others (twist, sleeves). Players work these out live; an animation has to hold them."""
+    found = []
+    for i, n in enumerate(rig.g["nodes"]):
+        c = ((n.get("extensions") or {}).get("VRMC_node_constraint") or {}).get("constraint") or {}
+        for kind, x in c.items():
+            axis = x.get("rollAxis") or x.get("aimAxis") or "X"
+            way = np.array([k == axis[-1] for k in "XYZ"], float) * (-1 if axis.startswith("Negative") else 1)
+            found.append((i, kind, x["source"], way, float(x.get("weight", 1))))
+    return found
+
+
+def follow(rig, t, r):
+    """Turn the helper bones after the others, in r. Twice, because one can copy another. Returns their nodes."""
+    rules = helpers(rig)
+    for _ in range(2 if rules else 0):
+        for i, kind, source, axis, weight in rules:
+            rest, p = rig.r[i], rig.parent[i]
+            moved = mul(inv(rig.r[source]), r[:, source])
+            if kind == "rotation":
+                goal = mul(rest, moved)
+            elif kind == "roll":
+                here = mul(inv(rest), mul(mul(mul(rig.r[source], moved), inv(rig.r[source])), rest))
+                goal = mul(rest, mul(inv(between(np.broadcast_to(axis, t[:, i].shape), turn(here, axis))), here))
+            elif kind == "aim":
+                rot, pos, _ = rig.world(t, r)
+                above = rot[:, p] if p >= 0 else np.broadcast_to(STILL, r[:, i].shape)
+                now = turn(mul(above, rest), axis)
+                goal = mul(mul(mul(inv(above), between(now, pos[:, source] - pos[:, i])), above), rest)
+            else:
+                continue
+            goal = np.where((goal * rest).sum(-1, keepdims=True) < 0, -goal, goal)
+            r[:, i] = unit(rest + (goal - rest) * weight)
+    return [rule[0] for rule in rules]
+
+
+def hanging(rig):
+    """{helper bone's name: how far it turns, in the file's world} when `render-shots` lowers the arms of a figure at rest."""
+    t, r = rig.t[None], rig.r[None].copy()
+    rot, pos, _ = rig.rest()
+    for side in ("left", "right"):
+        i, j = rig.bones.get(side + "UpperArm"), rig.bones.get(side + "LowerArm")
+        if i is None or j is None:
+            continue
+        now = unit(pos[j] - pos[i])
+        flat = now * [1, 0, 1]
+        if np.linalg.norm(flat) >= 0.5:                    # the same rule and angle as arms_down in render_shots.py
+            by = between(now, unit(flat) * 0.27 + [0, -1, 0])
+            r[:, i] = mul(r[:, i], mul(mul(inv(rot[i]), by), rot[i]))
+    done = follow(rig, t, r)
+    after = rig.world(t, r)[0][0]
+    return {rig.g["nodes"][i]["name"]: mul(after[i], inv(rot[i])).tolist() for i in rig.order if i in done and "name" in rig.g["nodes"][i]}
 
 
 # ---------------------------------------------------------------- moving it over
@@ -497,8 +556,8 @@ def _facts(source, target, pos, pose, across, scale, short, frames, floats):
             "short": short, "scale": float(scale)}
 
 
-def sources(moves, target):
-    """Lines about whose work this is. An animation on a character is a changed copy of it."""
+def terms(target):
+    """Lines about whose work the character is. One with new animations is a changed copy of it."""
     lines = []
     ext = target.g.get("extensions") or {}
     if "VRMC_vrm" in ext:
@@ -511,7 +570,12 @@ def sources(moves, target):
         meta = ext["VRM"].get("meta") or {}
         if "ND" in str(meta.get("licenseName")) or meta.get("licenseName") == "Redistribution_Prohibited":
             lines.append(f"CHECK {target.path.name}: licence {meta['licenseName']}. Ask its author before you share the result")
-    return [*lines, f"CHECK {moves.path.name}: a file of animations carries no licence record. Ask where it came from"]
+    return lines
+
+
+def sources(moves, target):
+    """Lines about whose work this is."""
+    return [*terms(target), f"CHECK {moves.path.name}: a file of animations carries no licence record. Ask where it came from"]
 
 
 def looks(f):
@@ -559,7 +623,8 @@ def build(moves, character, out, clips=None, hands="relaxed", say=print):
 
 
 def write(target, moved, out):
-    """The character's file with animations added. Everything it held before stays as it was."""
+    """The character's file with animations added. Everything it held before stays as it was.
+    moved: {name: (rotations, hip positions, facts)}, and a fourth part for the face: {node: weights of its shapes}."""
     taken = set(target.clips()) & set(moved)
     if taken:
         raise RetargetError(f"{target.path.name} already has animations called {', '.join(sorted(taken))}. Start from the original character")
@@ -573,12 +638,18 @@ def write(target, moved, out):
         g.setdefault("accessors", []).append({"bufferView": len(g["bufferViews"]) - 1, "componentType": 5126, "count": len(x), "type": kind, **more})
         return len(g["accessors"]) - 1
 
-    for name, (rots, hips, facts) in moved.items():
+    for name, (rots, hips, facts, *faces) in moved.items():
+        t, r = (np.repeat(x[None], facts["frames"], 0) for x in (target.t, target.r))
+        t[:, target.bones["hips"]] = hips
+        for i, q in rots.items():
+            r[:, i] = q
+        rots = {**rots, **{i: r[:, i] for i in follow(target, t, r)}}       # sleeves and twist bones go along with the arms
         times = np.arange(facts["frames"]) / FPS
         clock = add(times, "SCALAR", min=[0.0], max=[float(np.float32(times[-1]))])
         a = {"name": name, "samplers": [], "channels": []}
         tracks = [(i, "rotation", add(q, "VEC4")) for i, q in sorted(rots.items())]
         tracks.append((target.bones["hips"], "translation", add(hips, "VEC3")))
+        tracks += [(i, "weights", add(np.ravel(w), "SCALAR")) for f in faces for i, w in sorted(f.items())]
         for node, path, values in tracks:
             a["channels"].append({"sampler": len(a["samplers"]), "target": {"node": node, "path": path}})
             a["samplers"].append({"input": clock, "output": values, "interpolation": "LINEAR"})

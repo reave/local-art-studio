@@ -57,7 +57,7 @@ Each shot becomes one animation with the shot's name, in both files. In the shot
 
 ## Limits
 
-- Hair, skirts and other loose parts move with the body but don't swing.
+- Hair, skirts and other loose parts don't swing until you run `act` on the new files (`acting.md`).
 - Faces keep one expression.
 - Blows to the body and the head work. Holds, throws and grappling don't: nothing keeps two bodies in contact.
 - Weapons aren't put in the hands.
