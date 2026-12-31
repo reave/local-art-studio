@@ -159,6 +159,7 @@ You can't judge art you haven't seen.
 - Strips and guided paintings have numbers as well: `guard check PATH` for a strip or sprite, `check-guided` for a painted view against its guide. They never replace looking.
 - **Act the shot.** When a character does something, plan the pose, expression, hair, cloth and camera without being asked. Paint the key pose first. Compare its face, finish, emblems and weapon with the approved picture at real size, and fix any mismatch before animating or showing it.
 - Check for the classic failures: extra hands or fingers, faces changing identity, smoke or particles you didn't ask for, the background drifting. Regenerate with a new `--seed` or a tweaked prompt instead of shipping a flawed result.
+- **No action on green.** In a film shot, anyone who strikes, dodges, runs, jumps or falls is animated inside the painted set, never keyed over it. Green is for a figure that stays put, for sprites, and for rough sketches. Before showing the shot, check at full size that the light on each figure matches the set, weapons and bodies touch where they should, nobody has an outline, and feet are planted or out of frame.
 - Then give the user the file (with a file-sending tool if you have one, otherwise the paths).
 
 ### 4. Give the GPU back
