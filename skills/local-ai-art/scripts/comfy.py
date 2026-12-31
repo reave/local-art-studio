@@ -1882,6 +1882,7 @@ def mean_diff(a, b):
 
 def polish(src, dst, blend=8, fps=16):
     import numpy as np
+    from lart_art import provenance
     fr = read_frames(src)
     before = mean_diff(fr[-1], fr[0])
     fr = fr[:-1]  # the last frame was generated to equal frame 0; showing both stutters
@@ -1890,7 +1891,7 @@ def polish(src, dst, blend=8, fps=16):
         i, w = n - blend + j, (j + 1) / (blend + 1)
         fr[i] = np.clip(fr[i].astype(np.float32) * (1 - w) + f0 * w, 0, 255).astype(np.uint8)
     os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
-    write_frames(dst, fr, fps, crf="14")
+    write_frames(dst, fr, fps, crf="14", made_with=provenance.read(src))
     enc = read_frames(dst)  # measure what the viewer will actually see (H.264 changes pixels)
     step = float(np.median([mean_diff(enc[i + 1], enc[i]) for i in range(len(enc) - 1)]))
     seam = mean_diff(enc[-1], enc[0])

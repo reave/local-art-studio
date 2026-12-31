@@ -144,3 +144,12 @@ def test_commands_end_to_end_keep_rate_and_licence_record(tmp_path, monkeypatch,
         assert sum(1 for _ in f.decode(video=0)) == 5
     with pytest.raises(SystemExit, match="another name"):
         comfy.main(["layer-shot", str(clip), "--set", str(pic), "--out", str(clip)])
+
+
+def test_a_polished_loop_keeps_its_model_record(tmp_path):
+    """layer-shot reads the record from the clip, so a loop that dropped it would hide a restricted model."""
+    src, dst = tmp_path / "raw.mp4", tmp_path / "loop.mp4"
+    frames = clip_frames(5)
+    comfy.write_frames(str(src), frames + frames[3::-1], 16, made_with=["wan.safetensors"])
+    comfy.polish(str(src), str(dst), blend=2)
+    assert list(provenance.read(str(dst))) == list(provenance.read(str(src))) != []
