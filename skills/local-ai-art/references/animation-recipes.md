@@ -8,6 +8,7 @@ Clips, seamless loops, walk-cycle strips and the asset guard that keeps a good s
 - Prompt rules
 - Finished shots: `--large`, then `upscale-video`
 - A set that can't change: `layer-start` and `layer-shot`
+- Pick the best of several takes: `clip-check`
 - Seamless loops
 - Walk cycles: `cut-cycle`
 - The guarded walk-strip sequence
@@ -60,7 +61,7 @@ A video model redraws the whole frame, so stained glass, carving and signs chang
 & $comfy layer-shot shot\video_00056_.mp4 --set shot\set.png --blur 2 --out shot\shot.mp4
 ```
 
-- **What it fixes and what it doesn't.** In one test shot the set's drift fell from 4.28 to 0.01 (0-255). The face held no better than before: the video model still opened her mouth and spoiled one blink. Look at the face in every take, and re-seed a bad one.
+- **What it fixes and what it doesn't.** In one test shot the set's drift fell from 4.28 to 0.01 (0-255). The face held no better than before: the video model still opened her mouth and spoiled one blink. Make several takes and pick with `clip-check` (below).
 - **Start with the mouth closed.** A mouth that is slightly open in the start picture tends to open further, whatever the prompt says.
 - **Match the light.** Paint the set with light from the same side as on the character, or she looks pasted on. `--wrap` (0.35) lets some of the set's light fall on her edges.
 - **Place the set** with `--zoom` and `--at "X,Y"` (PowerShell needs the quotes), so the window or door isn't hidden behind her.
@@ -68,7 +69,21 @@ A video model redraws the whole frame, so stained glass, carving and signs chang
 - **Avoid green or teal trim on her outline.** Within 4 pixels of the edge it's toned down as leftover screen light.
 - **No green on the character,** and nothing see-through: the keyer takes both away.
 - **The camera stays still.** For a moving camera, use `render-shots` (`references/cinematic.md`).
+- **Clean the cut-out first.** `cutout --clean` can leave scraps of the old background in loose hair and behind torn cloth. They stay in every frame, so look at the start picture at full size.
 - For sets, Z-Image painted crisper carved stone than NoobAI in the same test, and a 2x `repaint` softened it.
+
+## Pick the best of several takes: `clip-check`
+
+The same prompt and settings with another seed can open her mouth or redraw her emblem. Make about six takes, then compare each with the start picture:
+
+```powershell
+& $comfy clip-check shot\video_00060_.mp4 shot\video_00061_.mp4 --start shot\start.png --mouth "619,211,33,23" --part "star=507,330,108,111"
+```
+
+- **You place the boxes**, in pixels of the start picture (`X,Y,WIDTH,HEIGHT`): the closed mouth, and any part that must not change. Give a part some detail and leave the background out of its box. `--eye` (twice) also reports closed or washed-out eyes.
+- **`REJECT`:** the mouth is clearly open in any frame or slightly open in more than five, or a part's match falls below 0.75. **`LOOK`:** a part is between 0.75 and 0.90, the mouth is slightly open in a few frames, the eyes changed (a blink counts), or the face wasn't found in some frames. Exit 1 only when every take is rejected.
+- **For near-still shots only.** A turn or a big move changes the parts' shape and reads as a fault.
+- **It doesn't replace watching.** It can't see a changed nose highlight, a torn cape or a new object, and a pale or dark open mouth can get past it. The limits come from six takes of one character.
 
 ## Seamless loops
 

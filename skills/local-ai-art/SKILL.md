@@ -87,6 +87,8 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Check a painted view against its guide silhouette | `check-guided --image P --mask M` | `references/guided-3d.md` |
 | Image to 3D: a vertex-coloured, untextured GLB of about 700k faces | `image3d --image CUTOUT.png` | `references/guided-3d.md` |
 | Animate an image (one-shot clip) | `animate --image P --prompt "<motion>"` | `references/animation-recipes.md` |
+| A character in front of a set that can't change during the shot | `layer-start --image CUTOUT.png --out start.png`, `animate --large` on it, then `layer-shot CLIP --set SET.png --out shot.mp4` | `references/animation-recipes.md` |
+| Pick the take that kept the character, near-still shots only (needs OpenCV) | `clip-check TAKE... --start start.png --mouth X,Y,W,H --part NAME=X,Y,W,H` | `references/animation-recipes.md` |
 | Seamless loop (idle animation, wallpaper, overlay, sprite) | `animate --image P --prompt "<motion>" --loop` | `references/animation-recipes.md` |
 | Move from keyframe A to keyframe B | `animate --image A --end-image B --prompt "<motion>"` | `references/animation-recipes.md` |
 | Anime-tuned, very subtle motion (if installed) | add `--model animegen` | `references/animation-recipes.md` |
