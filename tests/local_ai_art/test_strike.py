@@ -1,4 +1,6 @@
 """strike-cut: the parts get their times, the stab is fast and ends on full reach, and bad input stops cleanly."""
+import pathlib
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -56,33 +58,46 @@ def test_the_camera_shakes_only_from_the_hit_and_never_shows_an_edge():
     assert (out[6] != out[5]).any() and (out[7] != out[6]).any()
 
 
-def clip(path, n, start, w=320):
+def clip(path, n, start, w=320, video=False):
     """A bright bar that moves 10 px a frame, so a frame's number can be read back from the picture."""
     frames = []
     for i in range(n):
         f = np.full((180, w, 3), 40, np.uint8)
         f[60:120, start + i * 10:start + i * 10 + 20] = 230
         frames.append(f)
-    comfy.write_frames(str(path), frames, 16, made_with=["wan.safetensors"])
+    if video:
+        comfy.write_frames(str(path), frames, 16, made_with=["wan.safetensors"])
+        return
+    path = pathlib.Path(path)  # a folder of frames, which needs no PyAV (CI has none)
+    path.mkdir()
+    for i, f in enumerate(frames):
+        Image.fromarray(f).save(path / f"{i:03}.png")
 
 
 def where(f):
     return int(round(np.flatnonzero(f[90, :, 0] > 135)[0] / 10))
 
 
-def test_the_command_cuts_the_clip_and_keeps_the_licence_record(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("video", [False, True])
+def test_the_command_cuts_the_clip_and_keeps_the_licence_record(monkeypatch, tmp_path, capsys, video):
     monkeypatch.setattr(comfy, "init", lambda *a, **k: None)
-    clip(tmp_path / "sketch.mp4", 10, 0)
-    clip(tmp_path / "stab.mp4", 17, 100)
+    shown = []
+    if video:
+        pytest.importorskip("av")
+    else:
+        monkeypatch.setattr(comfy, "write_frames", lambda path, frames, *a, **k: shown.extend(frames))
+    clip(tmp_path / "sketch.mp4", 10, 0, video=video)
+    clip(tmp_path / "stab.mp4", 17, 100, video=video)
     out = tmp_path / "strike.mp4"
     comfy.main(["strike-cut", "--pull", f"{tmp_path / 'sketch.mp4'}:0-9", "--stab", f"{tmp_path / 'stab.mp4'}:0-16",
                 "--still-camera", "--out", str(out)])
-    got = [where(f) for f in comfy.read_frames(str(out))]
+    got = [where(f) for f in shown or comfy.read_frames(str(out))]
     assert got[:8] == [0] * 8 and got[15] == 9
     assert got[16:24] == [10] * 8                      # held drawn back
     assert got[26] == 26 and got[27:41] == [26] * 14  # full reach on the third stab frame
     assert got[50] == 10 and got[-1] == 0             # back by the stab, then the pull
-    assert list(provenance.read(str(out))) == ["wan.safetensors"]
+    if video:
+        assert list(provenance.read(str(out))) == ["wan.safetensors"]
     said = capsys.readouterr().out
     assert "stab 3" in said and "frozen" in said and "join at frame 16 (pull to hold)" in said
     assert Image.open(tmp_path / "strike_strike.jpg").width == 4 * 480
@@ -108,6 +123,7 @@ def test_bad_input_stops_before_anything_is_written(monkeypatch, tmp_path, chang
 def test_a_slow_stab_is_named(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(comfy, "init", lambda *a, **k: None)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(comfy, "write_frames", lambda *a, **k: None)
     clip("stab.mp4", 17, 100)
     comfy.main(["strike-cut", "--pull", "stab.mp4:3-0", "--stab", "stab.mp4:0-16", "--stab-for", "0.6", "--out", "s.mp4"])
     assert "looks like a slide" in capsys.readouterr().out
