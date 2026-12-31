@@ -92,6 +92,7 @@ Details, the profile's keys, moving the stack, upgrading from an older copy (a `
 | Pick the take that kept the character, near-still shots only (needs OpenCV) | `clip-check TAKE... --start start.png --mouth X,Y,W,H --part NAME=X,Y,W,H` | `references/animation-recipes.md` |
 | Keep a badge, buckle or other stiff part still when it changes in every take (needs OpenCV) | `clip-hold CLIP --area "X,Y X,Y X,Y ..." --out held.mp4`, before `layer-shot` | `references/animation-recipes.md` |
 | A thrust or blow that reads as a strike | `strike-cut --pull CLIP:A-B --stab CLIP:A-B --out strike.mp4` | `references/animation-recipes.md` |
+| A scene of several shots, or any fight: locked look and characters, checked shots, cuts on the beat | `scene new`, `scene lock`, `scene check`, `scene prompt`, `scene cut` | `references/scene.md` |
 | Seamless loop (idle animation, wallpaper, overlay, sprite) | `animate --image P --prompt "<motion>" --loop` | `references/animation-recipes.md` |
 | Move from keyframe A to keyframe B | `animate --image A --end-image B --prompt "<motion>"` | `references/animation-recipes.md` |
 | Anime-tuned, very subtle motion (if installed) | add `--model animegen` | `references/animation-recipes.md` |
@@ -158,6 +159,7 @@ You can't judge art you haven't seen.
 - Videos: `inspect VIDEO` writes a 2x2 grid of large frames (Read it) and prints motion numbers. For close checks of hands and faces, `inspect VIDEO --dump` saves full-size frames.
 - Strips and guided paintings have numbers as well: `guard check PATH` for a strip or sprite, `check-guided` for a painted view against its guide. They never replace looking.
 - **Act the shot.** When a character does something, plan the pose, expression, hair, cloth and camera without being asked. Paint the key pose first. Compare its face, finish, emblems and weapon with the approved picture at real size, and fix any mismatch before animating or showing it.
+- **Direct it, one action a shot.** Before a scene of several shots or any fight, fill in `style.md` and `characters.md` with the user, lock them on their words, and make every shot from them. Push back on vague or long requests: say why they come out floaty, and offer a list of 2 to 5 second shots with one action each. With music, find the beats first.
 - Check for the classic failures: extra hands or fingers, faces changing identity, smoke or particles you didn't ask for, the background drifting. Regenerate with a new `--seed` or a tweaked prompt instead of shipping a flawed result.
 - **No action on green.** In a film shot, anyone who strikes, dodges, runs, jumps or falls is animated inside the painted set, never keyed over it. Green is for a figure that stays put, for sprites, and for rough sketches. Before showing the shot, check at full size that the light on each figure matches the set, weapons and bodies touch where they should, nobody has an outline, and feet are planted or out of frame.
 - Then give the user the file (with a file-sending tool if you have one, otherwise the paths).

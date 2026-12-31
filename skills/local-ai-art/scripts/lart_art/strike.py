@@ -62,18 +62,18 @@ def plan(pull, stab, reach, recover, fps, pull_for=PULL, hold_for=HOLD, stab_for
     return out
 
 
-def camera(frames, hit):
-    """The frames with a short push-in and a shake from frame `hit` on. Every frame is enlarged a little, so that the
+def camera(frames, hit, shake=SHAKE):
+    """The frames with a short push-in and a shake from frame `hit` on, [(x, y)] in px of a picture 1344 wide. Every frame is enlarged a little, so that the
     shake never shows past the picture's edge."""
     h, w = frames[0].shape[:2]
-    spare = 1 + 2.4 * max(abs(x) for x, _ in SHAKE) / 1344
+    spare = 1 + 2.4 * max(max(abs(x), abs(y) * w / h) for x, y in shake) / 1344
     out = []
     for i, f in enumerate(frames):
         zoom, dx, dy = spare, 0.0, 0.0
         if i >= hit:
             zoom += PUSH * float(np.exp(-(i - hit) / 3))
-            if i - hit < len(SHAKE):
-                dx, dy = (v * w / 1344 for v in SHAKE[i - hit])
+            if i - hit < len(shake):
+                dx, dy = (v * w / 1344 for v in shake[i - hit])
         bw, bh = w / zoom, h / zoom
         x = min(max((w - bw) / 2 - dx, 0), w - bw)
         y = min(max((h - bh) / 2 - dy, 0), h - bh)

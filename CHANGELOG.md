@@ -8,6 +8,8 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 `strike-cut` times a thrust or blow so that it reads as a strike: a quick pull-back, a hold, a stab of three frames and a held full reach, cut from finished clips. It writes a page of the key frames to check. No GPU. SKILL.md now also asks for pose, expression, hair, cloth and camera to be planned for any action, without being asked. See `references/animation-recipes.md`.
 
+`scene` keeps a scene's look and characters in `style.md` and `characters.md`: colors as hex codes, line, light, curves, proportions, and every picture they use. `scene lock` records what the user approved, and a changed file or picture then stops the work until they have seen it. Each shot is a file with one action of 2 to 5 seconds, cut into wind-up, strike, impact and follow-through by frame number. `scene check` refuses vague wording, several actions at once, even speeds, slow strikes and hits off the beat. `scene beats` finds the beats in a track as frame numbers, `scene prompt` writes the words for a shot from the two files, and `scene cut` cuts the takes to the plan and draws impact frames, speed lines, smears, embers, dust and camera shake. It refuses more than three flashes in a second. `scene vet "TEXT"` says why a request would come out generic, and `animate` now prints the same as a note. No GPU, no download. See `references/scene.md`.
+
 **local-ai-art, fixed:**
 - Sleeves and twist bones of VRM 1.0 characters now follow the arms in `render-shots`, `retarget` and `fight`. They stayed sticking out sideways when the arms came down.
 - `render-shots` no longer stops on a character whose face is animated.

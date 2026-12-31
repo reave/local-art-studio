@@ -1802,6 +1802,9 @@ def cmd_animate(a):
     hi, lo, dtype, prefix = VIDEO_MODELS[a.model]
     frames = a.frames - (a.frames - 1) % 4  # Wan wants 4n+1 frames
     looping = a.loop or a.end_image
+    from lart_art import scene
+    for why in scene.vet(a.prompt):
+        print(f"note: {why}")
     wf = load_wf("wan22_flf2v_loop.json" if looping else "wan22_i2v_4step.json")
     wf["1"]["inputs"].update(unet_name=hi, weight_dtype=dtype)
     wf["2"]["inputs"].update(unet_name=lo, weight_dtype=dtype)
@@ -3258,6 +3261,195 @@ def cmd_film(a):
         sys.exit(f"film: {e}")
 
 
+def _add_sound(video, audio, out):
+    """`video` with `audio` under it, cut to the video's length. The picture and its record are copied as they are."""
+    from fractions import Fraction
+
+    import av
+    with av.open(video) as v, av.open(audio) as m, av.open(out, "w") as c:
+        c.metadata.update(v.metadata)
+        pic, end = v.streams.video[0], float(v.streams.video[0].duration * v.streams.video[0].time_base)
+        to_pic = c.add_stream_from_template(pic)
+        to_snd = c.add_stream("aac", rate=48000)
+        for pkt in v.demux(pic):
+            if pkt.dts is not None:
+                pkt.stream = to_pic
+                c.mux(pkt)
+        same, done = av.AudioResampler(format="fltp", layout="stereo", rate=48000, frame_size=1024), 0
+        for f in [*m.decode(audio=0), None]:
+            for r in same.resample(f):
+                if done < end * 48000:
+                    r.pts, r.time_base = done, Fraction(1, 48000)
+                    done += r.samples
+                    c.mux(to_snd.encode(r))
+        c.mux(to_snd.encode(None))
+
+
+def _scene_cut(a, scene):
+    from lart_art import film, provenance, timing
+    from PIL import Image, ImageDraw
+    s, rows, whole = scene.check(a.dir, a.shot)
+    bad = [f"{d['name']}: {b}" for d, faults, _ in rows for b in faults] + whole
+    if bad:
+        raise scene.SceneError("not cut, because the plan does not pass:\n" + "\n".join(bad))
+    out = os.path.join(a.dir, "out")
+    os.makedirs(out, exist_ok=True)
+    names = {c for d, _, _ in rows for c in scene.clips(d)}
+    paths = {c: os.path.join(a.dir, c) for c in names}   # an absolute path stays as it is
+    for c, p in paths.items():
+        if not os.path.exists(p):
+            raise scene.SceneError(f"no such clip: {p}")
+    made = {c: provenance.read(p) if os.path.isfile(p) else [] for c, p in paths.items()}
+    if s["commercial"]:
+        manifest = load_manifest()
+        names = sorted({n for m in made.values() for n in m})
+        ids = models_in_workflow({"0": {"class_type": "record", "inputs": {"files": names}}}, manifest)
+        registry, why = _registry(), "style.md says commercial: yes"
+        registry.check_commercial([(why, lo) for lo in map(registry.for_file, names) if lo], "scene cut",
+                                  "make the clip again without it", [(why, m) for m in ids], manifest)
+        for c, m in made.items():
+            if not m:
+                print(f"CHECK {c}: no record of what made it; ask the user where it came from")
+    videos, size = [], None
+    for d, _, _ in rows:
+        clips = {c: _clip_frames(paths[c]) for c in scene.clips(d)}
+        sizes = {f[0].shape[1::-1] for f in clips.values()} | ({size} if size else set())
+        if len(sizes) > 1:
+            raise scene.SceneError("the clips differ in size: " + ", ".join(f"{w}x{h}" for w, h in sorted(sizes)))
+        size = sizes.pop()
+        if size[0] % 2 or size[1] % 2:
+            raise scene.SceneError(f"the clips are {size[0]}x{size[1]}; an MP4 needs even sizes")
+        shown = scene.plan(s, d, {c: len(f) for c, f in clips.items()})
+        for x, y in scene.stalls(shown, d, s["fps"]):
+            print(f"LOOK {d['name']}: the same picture stands from frame {x} to {y}; it will look frozen")
+        frames = scene.finish([clips[c][i] for c, i in shown], s, d)
+        if (n := timing.flashes(frames, s["fps"])) > 3:
+            raise scene.SceneError(f"{d['name']}: {n} full-screen flashes within one second, and more than three can cause "
+                                   "seizures. Use fewer or shorter impact frames")
+        path = os.path.join(out, f"{d['name']}.mp4")
+        write_frames(path, frames, s["fps"], crf="12", made_with={m for c in clips for m in made[c]})
+        videos.append(path)
+        print("output", path)
+        keys = sorted({x for p in d["phases"] for x in p["frames"]}
+                      | {i for p in d["phases"] if p["name"] in ("strike", "impact") for i in range(p["frames"][0], p["frames"][1] + 1)}
+                      | {i for e in d["effects"] if e["kind"] == "impact" for i in range(e["frames"][0], e["frames"][1] + 1)})
+        cols, tw = 4, 480
+        th = round(tw * size[1] / size[0])
+        page = Image.new("RGB", (cols * tw, -(-len(keys) // cols) * (th + 18)), (20, 20, 20))
+        pen = ImageDraw.Draw(page)
+        for k, i in enumerate(keys):
+            x, y = k % cols * tw, k // cols * (th + 18)
+            page.paste(Image.fromarray(frames[i]).resize((tw, th)), (x, y + 18))
+            part = next(p["name"] for p in d["phases"] if p["frames"][0] <= i <= p["frames"][1])
+            pen.text((x + 4, y + 3), f"{i} {part}", fill=(255, 255, 255))
+        look = os.path.join(out, f"{d['name']}_keys.jpg")
+        page.save(look, quality=88)
+        print("output", look)
+    if size != s["size"]:
+        print(f"note: the shots are {size[0]}x{size[1]} and the style says {s['size'][0]}x{s['size'][1]}; upscale-video comes last")
+    if a.shot:
+        return
+    whole_film, grid = os.path.join(out, "film.mp4"), scene.load_beats(s)
+    joined = os.path.join(out, "film_silent.mp4")
+    film.join(videos, joined, comment=json.dumps(sorted({m for v in made.values() for m in v})) if any(made.values()) else None)
+    import av
+    with av.open(joined) as c:
+        n = timing.flashes((f.to_ndarray(format="rgb24") for f in c.decode(video=0)), s["fps"])
+    if n > 3:
+        os.remove(joined)
+        raise scene.SceneError(f"{n} full-screen flashes within one second where two shots meet, and more than three can cause "
+                               "seizures. Move an impact frame away from the cut")
+    if grid:
+        _add_sound(joined, os.path.join(a.dir, grid["audio"]), whole_film)
+        os.remove(joined)
+    else:
+        os.replace(joined, whole_film)
+    print("output", whole_film)
+
+
+def cmd_scene(a):
+    """The scene bible, the shot check, beats and the cut; see lart_art.scene."""
+    from lart_art import scene, timing
+    try:
+        if a.action == "new":
+            for f in scene.new(a.dir, a.name or os.path.basename(os.path.abspath(a.dir)), a.fps, a.size):
+                print("output", f)
+        elif a.action == "lock":
+            s = scene.lock(a.dir, a.said)
+            print(f"locked: {len(s['cast'])} characters, {len(s['palette'])} colors, {len(s['files'])} files")
+        elif a.action == "vet":
+            why = scene.vet(a.text)
+            for w in why:
+                print("NO", w)
+            if why:
+                sys.exit(1)
+            print("ok: one clear action")
+        elif a.action == "beats":
+            b = scene.save_beats(a.dir, a.audio, a.bpm, a.first_beat)
+            f = b["beat_frames"]
+            if f:
+                print(f"{b['bpm']:g} BPM{'' if b['steady'] else ' on average, not steady'}, {60 / b['bpm'] * b['fps']:.2f} frames a "
+                      f"beat at {b['fps']} fps, {len(f)} beats")
+                print("beats at frames " + " ".join(map(str, f[:32])) + (" ..." if len(f) > 32 else ""))
+                print("Play it against the music: a computer can pick half or double the tempo, or count between the beats. "
+                      "Then give --bpm and --first-beat SECONDS")
+            else:
+                print("no steady pulse found; the starts of the sounds can still carry hits")
+            f = b["start_frames"]
+            print(f"{len(f)} clear starts at frames " + " ".join(map(str, f[:32])) + (" ..." if len(f) > 32 else ""))
+        elif a.action == "colors":
+            s = scene.load(a.against) if a.against else None
+            if a.who and (not s or a.who not in s["cast"]):
+                raise scene.SceneError(f"--who needs --against DIR and a name from its characters.md, got {a.who}")
+            against = [] if not s else s["cast"][a.who]["colours"] if a.who else \
+                [*s["palette"].values(), *(c for p in s["cast"].values() for c in p["colours"])]
+            if s and not against:
+                raise scene.SceneError("there are no colors to compare with")
+            found, shares = scene.colours(a.picture, a.count, list(dict.fromkeys(against)))
+            for h, part in found:
+                print(f"{h}  {part:6.1%}")
+            for h, part in shares.items():
+                print(f"locked {h}  {part:6.1%}" + ("  LOOK: not in this picture" if part < 0.002 else ""))
+            if shares:
+                print("Light and shadow move colors, and a part can be out of view: a LOOK is a reason to compare the two "
+                      "pictures, not a verdict")
+        elif a.action in ("check", "prompt", "track"):
+            s, rows, whole = scene.check(a.dir, a.shot)
+            wrong = bool(whole) or any(bad for _, bad, _ in rows)
+            to = sys.stdout if a.action == "check" else sys.stderr
+            for d, bad, look in rows:
+                n = d.get("frames")
+                if a.action == "check" and not bad:
+                    print(f"PASS {d['name']}: {n} frames, {n / s['fps']:.2f} s, from film frame {d['start']}"
+                          + (f", hit at {d['hit']}" if d.get("hit") is not None else ""))
+                for b in bad:
+                    print(f"FAIL {d['name']}: {b}", file=to)
+                for b in look:
+                    print(f"LOOK {d['name']}: {b}", file=to)
+            for b in whole:
+                print(f"FAIL film: {b}", file=to)
+            if wrong:
+                sys.exit(1)
+            if a.action == "prompt":
+                d = rows[0][0]
+                words, never, pictures = scene.prompt(s, d, a.still)
+                print("prompt:", words)
+                if never:
+                    print("negative, on top of the default:", never)
+                for p in pictures:
+                    print("picture", p)
+            elif a.action == "track":
+                path = os.path.join(a.dir, "out", f"{rows[0][0]['name']}.track.json")
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"fps": s["fps"], "frames": scene.track(s, rows[0][0])}, f, indent=1)
+                print("output", path)
+        else:
+            _scene_cut(a, scene)
+    except (scene.SceneError, timing.TimingError, OSError) as e:
+        sys.exit(f"scene: {e}")
+
+
 def cmd_check_guided(a):
     """Score a painted image against its guide silhouette; exit 1 when it does not pass."""
     import numpy as np
@@ -3785,6 +3977,39 @@ def main(argv=None):
     q = act.add_parser("finish", help="join the shots; a film that misses the bar becomes a draft, with exit code 1")
     q.add_argument("dir")
     p.set_defaults(fn=cmd_film)
+
+    p = sp.add_parser("scene", help="a scene's locked style and characters, and shots checked before they are made (references/scene.md)")
+    act = p.add_subparsers(dest="action", required=True)
+    q = act.add_parser("new", help="write style.md and characters.md to fill in")
+    q.add_argument("dir", metavar="DIR")
+    q.add_argument("--name")
+    q.add_argument("--fps", type=int, default=24)
+    q.add_argument("--size", default="1920x1080")
+    q = act.add_parser("lock", help="record both files and every picture they name, after the user approved them")
+    q.add_argument("dir", metavar="DIR")
+    q.add_argument("--said", required=True, help="the user's own words")
+    q = act.add_parser("vet", help="is this request one clear action? (exit 1 and what to ask when not)")
+    q.add_argument("text", metavar="TEXT")
+    q = act.add_parser("beats", help="find the beats and starts in a music or effects track, as frame numbers")
+    q.add_argument("dir", metavar="DIR")
+    q.add_argument("audio", metavar="AUDIO")
+    q.add_argument("--bpm", type=float, help="the tempo, when you know it")
+    q.add_argument("--first-beat", type=float, metavar="SECONDS", help="with --bpm: where the first beat is")
+    q = act.add_parser("colors", help="a picture's main colors as hex codes, and how close it is to the locked ones")
+    q.add_argument("picture", metavar="PICTURE")
+    q.add_argument("--count", type=int, default=8, choices=range(1, 25), metavar="N")
+    q.add_argument("--against", metavar="DIR")
+    q.add_argument("--who", metavar="CHARACTER")
+    for name, text in (("check", "check the lock, and every shot (exit 1 when one fails)"),
+                       ("prompt", "the prompt and pictures for one shot that passes"),
+                       ("track", "every frame of a shot as numbers, for a scene drawn by code"),
+                       ("cut", "cut the takes to the planned frames and draw the effects (no GPU)")):
+        q = act.add_parser(name, help=text)
+        q.add_argument("dir", metavar="DIR")
+        q.add_argument("shot", nargs="*" if name in ("check", "cut") else 1, metavar="SHOT")
+        if name == "prompt":
+            q.add_argument("--still", action="store_true", help="for a picture; without it, for a clip made from a picture")
+    p.set_defaults(fn=cmd_scene)
 
     p = sp.add_parser("check-guided", help="score a painted image against its guide silhouette (exit 1 on fail)")
     p.add_argument("--image", required=True, help="the painted image")
