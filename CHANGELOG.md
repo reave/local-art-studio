@@ -6,6 +6,8 @@ All notable changes to this plugin. Versions follow [semantic versioning](https:
 
 **local-ai-art, new:** `act` makes a VRM character act. Hair and cloth swing with the movement and in wind, following the file's own spring bones and collision shapes. It blinks, looks around with the eyes ahead of the head, changes expression, and speaks a WAV recording. It adds this to any animation in the file, so a fight from `fight` gets moving hair, or to a standing, breathing pose. The character's own data isn't touched. No GPU, no Blender, no download. See `references/acting.md`.
 
+`strike-cut` times a thrust or blow so that it reads as a strike: a quick pull-back, a hold, a stab of three frames and a held full reach, cut from finished clips. It writes a page of the key frames to check. No GPU. SKILL.md now also asks for pose, expression, hair, cloth and camera to be planned for any action, without being asked. See `references/animation-recipes.md`.
+
 **local-ai-art, fixed:**
 - Sleeves and twist bones of VRM 1.0 characters now follow the arms in `render-shots`, `retarget` and `fight`. They stayed sticking out sideways when the arms came down.
 - `render-shots` no longer stops on a character whose face is animated.
