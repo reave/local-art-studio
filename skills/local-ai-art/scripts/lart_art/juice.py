@@ -7,6 +7,7 @@ import math
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage
 
 BIG = 2
 
@@ -33,19 +34,44 @@ def _glow(f, mask, colour, strength=1.0):
     return (255 - (255 - f.astype(np.float32)) * (1 - a * np.array(colour, np.float32) / 255) + 0.5).clip(0, 255).astype(np.uint8)
 
 
-def impact(f, inverted=True, dark="#000000", light="#FFFFFF"):
-    """Two flat tones, split at the picture's own middle brightness; inverted: what was light is dark."""
-    grey = Image.fromarray(f).convert("L").filter(ImageFilter.GaussianBlur(f.shape[1] / 900))
+def _behind(mask, figure):
+    """The drawn mask without the part that lies over the figure, which is grown by a hair so that no light rim is left."""
+    if figure is None:
+        return mask
+    grown = Image.fromarray(figure).filter(ImageFilter.MaxFilter(3))
+    return Image.fromarray((np.asarray(mask, np.float32) * (1 - np.asarray(grown, np.float32) / 255) + 0.5).astype(np.uint8))
+
+
+def impact(f, inverted=True, dark="#000000", light="#FFFFFF", figure=None):
+    """Two flat tones; inverted: what was light is dark. With `figure`, a mask from lart_art.matte, everything behind it
+    is one tone and the figure a solid shape in the other, with only its folds and joints cut into it as lines. Its outline
+    and anything thin, such as a lance, stay whole. Without one, the whole picture is split at its middle brightness."""
+    w = f.shape[1]
+    grey = Image.fromarray(f).convert("L").filter(ImageFilter.GaussianBlur(w / 900))
     g = np.asarray(grey, np.float32)
-    cut = float(np.percentile(g, 60))
-    a = np.clip((g - cut) / 6 + 0.5, 0, 1)[..., None]
+    if figure is None:
+        a = np.clip((g - float(np.percentile(g, 60))) / 6 + 0.5, 0, 1)
+    else:
+        inside = figure > 127
+        g = np.asarray(grey.filter(ImageFilter.MedianFilter(2 * round(w / 400) + 1)), np.float32)
+        # around the figure the tones are carried on outwards, so that its own edge doesn't count as a line
+        weight = ndimage.gaussian_filter(inside.astype(np.float32), w / 90)
+        near = ndimage.gaussian_filter(g * inside, w / 90) / np.maximum(weight, 1e-3)
+        cut = np.clip((near - g - 20) / 4 + 0.5, 0, 1)                          # folds, straps, joints: darker than round them
+        r = w / 90
+        deep = ndimage.distance_transform_edt(np.pad(inside, 1, mode="edge"))[1:-1, 1:-1]
+        thick = ndimage.distance_transform_edt(deep < r) < r                    # parts wide enough to take a line inside
+        core = ndimage.gaussian_filter((thick & (deep > w / 300)).astype(np.float32), w / 1300)
+        a = figure.astype(np.float32) / 255 * (1 - cut * core)
+    a = a[..., None]
     a = 1 - a if inverted else a
     return (np.array(rgb(dark)) * (1 - a) + np.array(rgb(light)) * a + 0.5).astype(np.uint8)
 
 
-def lines(f, seed, at=(0.5, 0.5), angle=None, clear=0.32, count=70, colour="#FFFFFF", strength=0.6):
-    """Speed lines: towards `at`, or all one way with `angle`. Nothing is drawn within `clear` of `at`, so that they
-    don't cross the figure."""
+def lines(f, seed, at=(0.5, 0.5), angle=None, clear=0.32, count=70, colour="#FFFFFF", strength=0.6,
+          figure=None):
+    """Speed lines: towards `at`, or all one way with `angle`. With `figure`, a mask from lart_art.matte, they pass behind
+    it. Nothing is drawn within `clear` of `at`, which keeps most of them off a figure that has no mask."""
     r = np.random.default_rng(seed)
     aspect = f.shape[1] / f.shape[0]
 
@@ -67,7 +93,7 @@ def lines(f, seed, at=(0.5, 0.5), angle=None, clear=0.32, count=70, colour="#FFF
             long, half = r.uniform(0.15, 0.5) * w / 2, r.uniform(0.6, 2.2) * w / 1344
             d.polygon([(x * w - c * long, y * h - s * long), (x * w - s * half, y * h + c * half),
                        (x * w + c * long, y * h + s * long), (x * w + s * half, y * h - c * half)], fill=int(r.integers(120, 256)))
-    return _over(f, _mask(f.shape, radial if angle is None else straight), rgb(colour), strength)
+    return _over(f, _behind(_mask(f.shape, radial if angle is None else straight), figure), rgb(colour), strength)
 
 
 def smear(f, step, steps, path, width=0.05, colour="#FFFFFF", strength=0.85, seed=0):

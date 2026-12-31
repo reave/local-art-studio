@@ -13,7 +13,9 @@ import os
 import re
 from pathlib import Path
 
-from . import design, timing
+import numpy as np
+
+from . import design, rig, timing
 
 LOCK, BEATS = "scene.lock.json", "beats.json"
 STYLE_NAMES = ("style.md", "STYLE_BIBLE.md")
@@ -102,7 +104,7 @@ One section for each. `design` is a folder locked with `design new`; without one
 - look: TODO who this is in a few words for the prompt: hair, eyes, clothes, weapon
 - proportions: TODO heads tall, build
 - palette: TODO #C9CED6, #22284A
-- made: TODO painted (animated inside the painted set) or drawn (layers moved by code)
+- made: TODO painted (animated inside the painted set) or drawn (layers moved by code; then add a line such as: rig: sword, ponytail, cape)
 - fights: TODO how this one moves and strikes
 - face: TODO what the face does in a fight
 - lag: hair 3, cape 5
@@ -220,11 +222,18 @@ def load(folder):
                 files[f"{who}/design"] = str(Path(t["design"]) / design.FILE)
             except design.DesignError as e:
                 bad.append(f"characters.md: {who}: {e}")
-        elif not any(k.startswith("file ") for k in t):
-            bad.append(f"characters.md: {who} has no picture: add a 'design' or a 'file' line")
+        elif not t.get("rig") and not any(k.startswith("file ") for k in t):
+            bad.append(f"characters.md: {who} has no picture: add a 'design' or a 'file' line, or a 'rig' line for a drawn one")
         if not t.get("look"):
             bad.append(f"characters.md: {who} needs a 'look' line")
-        people[who] = {**t, "lag": lag, "colours": hexes(t.get("palette", ""))}
+        people[who] = {**t, "lag": lag, "colours": hexes(t.get("palette", "")), "puppet": None}
+        if t.get("rig") and "TODO" not in t["rig"]:
+            if not (t.get("made") or "").startswith("drawn"):
+                bad.append(f"characters.md: {who}: a rig is for a character that is 'made: drawn'. A painted one is animated whole")
+            try:
+                people[who]["puppet"] = rig.build(who, {**t, "lag": lag})
+            except rig.RigError as e:
+                bad.append(f"characters.md: {e}")
     bad += [f"{k}: no such file: {v}" for k, v in files.items() if not (folder / v).is_file()]
     if bad:
         raise SceneError("\n".join(bad))
@@ -313,7 +322,7 @@ def shot_files(folder, names=()):
 
 
 EFFECTS = {"impact": {"frames"}, "lines": {"frames", "at", "angle", "clear", "count", "color", "strength"},
-           "smear": {"frames", "path", "width", "color", "strength"}, "shake": {"frame", "angle", "travel"},
+           "smear": {"frames", "path", "who", "width", "color", "strength"}, "shake": {"frame", "angle", "travel"},
            "embers": {"frames", "at", "angle", "spread", "count", "speed", "gravity", "color", "strength"},
            "dust": {"frames", "at", "angle", "spread", "count", "speed", "gravity", "color", "strength"}}
 RANGES = {"angle": (-360, 360), "clear": (0, 1), "count": (1, 400), "strength": (0, 1), "width": (0.002, 0.5), "travel": (0.01, 2),
@@ -336,16 +345,17 @@ def read_shot(path, s):
     bad, look, fps = [], [], s["fps"]
     if not isinstance(d, dict):
         raise SceneError(f"{path.name} is not a JSON object")
-    known = {"beat", "kind", "characters", "frames", "camera", "set", "phases", "effects", "contact", "why_short"}
+    known = {"beat", "kind", "characters", "frames", "camera", "set", "phases", "effects", "contact", "why_short", "poses", "stage"}
     if set(d) - known:
         bad.append(f"unknown: {', '.join(sorted(set(d) - known))}. A shot takes {', '.join(sorted(known))}")
     d = {"kind": "action", "characters": [], "camera": "", "effects": [], "contact": True, "set": None, **d, "name": path.stem}
     beat = d.get("beat") if isinstance(d.get("beat"), str) else ""
-    if d["kind"] not in ("action", "reaction"):
-        bad.append("kind must be action or reaction")
+    if d["kind"] not in ("action", "reaction", "exchange"):
+        bad.append("kind must be action, reaction or exchange")
     if len(beat.split()) < 4:
         bad.append("beat must say in one sentence who does what")
-    bad += [f"beat: {x}" for x in vet(beat)]
+    if d["kind"] != "exchange":                           # several blows are for a drawn shot, where no model has to follow them
+        bad += [f"beat: {x}" for x in vet(beat)]
     if v := _hits(VAGUE, beat):
         bad.append(f"beat: '{v[0]}' can't be drawn. Say what is seen instead")
     if len(beat.split()) > WORDS:
@@ -374,8 +384,8 @@ def read_shot(path, s):
     for i, p in enumerate(phases):
         p["name"] = ALSO.get(str(p.get("name")).lower(), str(p.get("name")).lower())
         who = f"{p['name']} ({i + 1})"
-        if set(p) - {"name", "frames", "does", "ease", "clip"}:
-            bad.append(f"{who}: unknown: {', '.join(sorted(set(p) - {'name', 'frames', 'does', 'ease', 'clip'}))}")
+        if extra := set(p) - {"name", "frames", "does", "ease", "clip", "poses"}:
+            bad.append(f"{who}: unknown: {', '.join(sorted(extra))}")
         if p["name"] not in PARTS:
             bad.append(f"{who} must be one of {', '.join(PARTS)}")
         f = p.get("frames")
@@ -404,7 +414,9 @@ def read_shot(path, s):
         bad.append(f"the parts end at frame {at - 1}, but a shot of {n} frames ends at {n - 1}.{off}")
     long = {k: sum(p["frames"][1] - p["frames"][0] + 1 for p in phases if p["name"] == k) for k in PARTS}
     order = [p["name"] for p in phases if p["name"] != "hold"]
-    d["hit"] = None
+    d["hits"] = [p["frames"][1] + 1 for p in phases if p["name"] == "strike"] if d["kind"] == "exchange" else []
+    if d["kind"] == "exchange":
+        bad += _exchange(d, phases, fps)
     if d["kind"] == "action":
         want = ["anticipation", "strike"] + (["impact"] if d["contact"] else []) + ["follow-through"]
         missing = [w for w in want if w not in order]
@@ -415,7 +427,7 @@ def read_shot(path, s):
             bad.append(f"one action goes {', '.join(want)}, once each. More than one belongs in more than one shot")
         else:
             strike = next(p for p in phases if p["name"] == "strike")
-            d["hit"] = strike["frames"][1] + 1
+            d["hits"] = [strike["frames"][1] + 1]
         if long["strike"] > round(STRIKE * fps):
             bad.append(f"the strike lasts {long['strike']} frames; past {round(STRIKE * fps)} it looks like a slide")
         if long["strike"] and 0 < long["anticipation"] < 2 * long["strike"]:
@@ -424,8 +436,213 @@ def read_shot(path, s):
             look.append(f"the hit freezes for {long['impact']} frames; past 6 it looks like the video stopped")
         if 0 < long["follow-through"] < 8:
             look.append(f"only {long['follow-through']} frames of follow-through: the weight has no time to settle")
-    bad += _effects(d, s, n)
+    bad += _drawn(d, s) + _effects(d, s, n)
+    if d["poses"] and not bad:
+        bad += _touch(s, d)
+        for a, b in idle(s, d):
+            bad.append(f"frames {a} to {b}: hardly anything moves, and dead time before or after a blow looks clunky. Shorten the part, "
+                       "or give it a pose to go on to")
     return d, bad, look
+
+
+def _exchange(d, phases, fps):
+    """Faults in a drawn shot of several blows: the end of one is the wind-up of the next."""
+    bad = [] if d.get("poses") else ["an exchange of blows is for a drawn shot, with poses. A model gets one action a shot"]
+    if len(d["hits"]) < 2:
+        bad.append("an exchange has two strikes or more. For one, leave kind out")
+    for i, p in enumerate(phases):
+        if p["name"] != "strike":
+            continue
+        n, a = p["frames"][1] - p["frames"][0] + 1, i - 1
+        while a >= 0 and phases[a]["name"] == "hold":
+            a -= 1
+        if n > round(STRIKE * fps):
+            bad.append(f"strike ({i + 1}) lasts {n} frames; past {round(STRIKE * fps)} it looks like a slide")
+        if a < 0 or phases[a]["name"] not in ("anticipation", "follow-through", "move"):
+            bad.append(f"strike ({i + 1}) needs a wind-up before it: anticipation, or the follow-through of the blow before")
+        elif phases[a]["frames"][1] - phases[a]["frames"][0] + 1 < 2 * n:
+            bad.append(f"the part before strike ({i + 1}) must last at least {2 * n} frames, or nobody sees it coming")
+        if d["contact"] and (i + 1 == len(phases) or phases[i + 1]["name"] != "impact"):
+            bad.append(f"strike ({i + 1}) needs an impact after it (nothing is hit? then \"contact\": false)")
+    if phases[-1]["name"] != "follow-through":
+        bad.append("an exchange ends on a follow-through")
+    return bad
+
+
+def _drawn(d, s):
+    """Faults in the poses of a shot that is drawn by the kit; the poses are filled in on the way."""
+    d.setdefault("poses", {})
+    given = [p for p in d["phases"] if p.get("poses") is not None]
+    if not d["poses"] and not given:
+        return ["stage is for a drawn shot, which needs 'poses'"] if d.get("stage") else []
+    bad, cast = [], d["characters"] if isinstance(d["characters"], list) else []
+    if none := [c for c in cast if c in s["cast"] and not s["cast"][c]["puppet"]]:
+        bad.append(f"poses need a 'rig' line in characters.md for {', '.join(none)}")
+    if any(p.get("clip") for p in d["phases"]):
+        bad.append("a shot has poses or clips, not both: a drawn figure on a painted take is the pasted-on look")
+    stage = d["stage"] = {"height": 0.72, "ground": 0.9, **(d.get("stage") if isinstance(d.get("stage"), dict) else {})}
+    if set(stage) != {"height", "ground"} or not _num(stage["height"], 0.1, 4) or not _num(stage["ground"], 0, 4):
+        bad.append("stage takes height (of a standing figure, 0.1 to 4) and ground (0 to 4), in picture heights")
+    if not isinstance(d["poses"], dict) or set(d["poses"]) != set(cast):
+        return bad + ["the shot's own 'poses' must give each character's first pose, such as {\"fighter-a\": {\"pose\": \"guard\", \"at\": 0.3}}"]
+    try:
+        for c, v in d["poses"].items():
+            v = rig.pose(v, f"first pose of {c}")
+            if v.get("at") in (None, "meet"):
+                bad.append(f"first pose of {c}: 'at' must say where it stands, from 0 (left) to 1 (right)")
+            d["poses"][c] = {**rig.BASE, **v}
+        for i, p in enumerate(d["phases"]):
+            who = f"{p['name']} ({i + 1})"
+            if p.get("poses") is None:
+                continue
+            if p["name"] in ("impact", "hold"):
+                bad.append(f"{who}: nothing moves here, so it takes no poses")
+            elif not isinstance(p["poses"], dict) or set(p["poses"]) - set(cast):
+                bad.append(f"{who}: poses must be an object with names from characters")
+            else:
+                p["poses"] = {c: [rig.pose(x, f"{who}: {c}") for x in (v if isinstance(v, list) else [v])] for c, v in p["poses"].items()}
+                if not all(1 <= len(v) <= p["frames"][1] - p["frames"][0] + 1 for v in p["poses"].values()):
+                    bad.append(f"{who}: a list of poses needs at least one, and a frame for each")
+    except rig.RigError as e:
+        bad.append(str(e))
+    if d["contact"] not in (True, False, "weapon", "body"):
+        bad.append("contact must be true, false, weapon (blade on blade) or body")
+    return bad or _meet(d, s)
+
+
+def _meet(d, s):
+    """Works out every "at": "meet": where the attacker must stand for its weapon to cross the other's at the hit."""
+    now, facing, unit = dict(d["poses"]), _facing(d), _wide(s, d)
+    for i, p in enumerate(d["phases"]):
+        given = {c: v for c, v in (p.get("poses") or {}).items()}
+        end = {c: {**now[c], **{k: x for q in given.get(c, []) for k, x in q.items()}} for c in now}
+        for c, v in given.items():
+            if not any(q.get("at") == "meet" for q in v):
+                continue
+            others = [o for o in now if o != c]
+            if p["name"] != "strike" or len(v) != 1 or len(others) != 1 or end[others[0]]["at"] == "meet":
+                return [f"{p['name']} ({i + 1}): \"at\": \"meet\" is for the one who strikes, in a strike, with one other figure in the shot"]
+            o = others[0]
+            at = rig.meet(s["cast"][c]["puppet"], end[c], facing[c], s["cast"][o]["puppet"], end[o], facing[o], unit, d["contact"] == "body")
+            if at is None:
+                return [f"{p['name']} ({i + 1}): {c} can't reach {o}'s {'body' if d['contact'] == 'body' else 'weapon'} from anywhere in this pose. Change the angle "
+                        "of the arm or the weapon, or raise the other weapon into its way"]
+            v[0]["at"] = end[c]["at"] = at
+        now = end
+    return []
+
+
+def _facing(d):
+    first = {c: q["at"] for c, q in d["poses"].items()}
+    return rig.facing({c: first[c] for c in d["characters"]})
+
+
+def _wide(s, d):
+    """How many heads the picture is wide, for each character."""
+    return {c: s["size"][0] / (s["size"][1] * d["stage"]["height"] / s["cast"][c]["puppet"]["heads"]) for c in d["characters"]}
+
+
+LEAD = {"arm": 0.1, "off": 0.1, "weapon": 0.18, "head": 0.06}      # the hips go first, then the arm, and the weapon last
+
+
+def poses(s, d):
+    """[{who: (pose, body frame)}] for each frame. The body frame stands still in an impact, and with it what trails."""
+    wide, facing = _wide(s, d), _facing(d)
+    now, out, body = dict(d["poses"]), [], -1
+    for p in d["phases"]:
+        a, b = p["frames"]
+        n = b - a + 1
+        before, way = dict(now), {}
+        for c, keys in (p.get("poses") or {}).items():
+            way[c] = [before[c]]
+            for k in keys:
+                way[c].append({**way[c][-1], **k})
+            now[c] = way[c][-1]
+        f = timing.ease(p["ease"]) if way else None
+        for i in range(n):
+            body += p["name"] != "impact" or body < 0
+            row = {}
+            for j, c in enumerate(d["characters"]):
+                q = before[c]
+                if c in way:
+                    # One curve over the whole list: the poses in the middle are passed through, not stopped at.
+                    keys, last = way[c], len(way[c]) - 2
+
+                    def far(k, x=(i + 1) / n, last=last):
+                        late = LEAD.get(k, 0) if n >= 6 else 0
+                        return f(max(0.0, (x - late) / (1 - late)), n / s["fps"]) * (last + 1)
+
+                    def leg(k, m, last=last, far=far):    # how far along the way from pose m to the next one
+                        return max(far(k) - m, 0.0) if m == last else min(max(far(k) - m, 0.0), 1.0)
+                    q = keys[0]
+                    for m in range(last + 1):
+                        q = rig.between(q, keys[m + 1], lambda k, m=m, leg=leg: leg(k, m))
+                    m = min(last, max(0, int(far("at"))))
+                    q = rig.step(keys[m], keys[m + 1], q, leg("at", m), wide[c], facing[c])
+                breath = 0.007 * math.sin(2 * math.pi * body / (1.7 * s["fps"]) + j * 1.9)      # nobody stands like a statue
+                row[c] = ({**q, "crouch": q["crouch"] + breath}, body)
+            out.append(row)
+    return out
+
+
+def drawn(s, d):
+    """The rig.Shot of a shot with poses."""
+    from PIL import Image
+
+    from .layers import cover
+    rigs = {}
+    for c in d["characters"]:
+        rigs[c] = {**s["cast"][c]["puppet"], "pictures": {}}
+        for name in rig.LAYERS:
+            if v := s["files"].get(f"{c}/{name}"):
+                with Image.open(s["folder"] / v) as im:
+                    if im.size != rig.SHEET or "A" not in im.getbands():
+                        raise SceneError(f"{v} must be a PNG of {rig.SHEET[0]}x{rig.SHEET[1]} with a transparent background, as `scene rig` writes it")
+                    rigs[c]["pictures"][name] = im.convert("RGBA")
+    dark, light = s["palette"].get("shadow", "#1A1B26"), s["palette"].get("light", "#F2EDE4")
+    if d["set"]:
+        with Image.open(s["folder"] / s["files"][d["set"]]) as im:
+            back = Image.fromarray(cover(np.array(im.convert("RGB")), s["size"]))
+    else:
+        back = Image.new("RGB", s["size"], rig._mix(rig._rgb(light), rig._rgb(dark), 0.3))
+        back.paste(rig._mix(rig._rgb(light), rig._rgb(dark), 0.55), (0, round(s["size"][1] * (d["stage"]["ground"] - 0.03)), *s["size"]))
+    smears = [{"who": e["who"], "frames": e["frames"], "colour": e.get("color")} for e in d["effects"] if e["kind"] == "smear" and e.get("who")]
+    return rig.Shot(rigs, poses(s, d), back, s["size"], dark, dark, smears=smears, **d["stage"])
+
+
+def _touch(s, d):
+    """Faults at the hits: a weapon that doesn't touch what it is meant to hit."""
+    if len(d["characters"]) < 2 or not d["contact"]:
+        return []
+    shot = rig.Shot({c: s["cast"][c]["puppet"] for c in d["characters"]}, poses(s, d), None, s["size"], "", "", **d["stage"])
+    bad, d["spots"] = [], {}
+    for hit in d["hits"]:
+        at = {c: shot.weapon(c, hit) for c in d["characters"]}
+        want = {"weapon": (0,), "body": (1,)}.get(d["contact"], (0, 1))
+        near, spot = min(((lambda g: (g[0] / at[a][2], tuple(g[1])))(rig.gap(at[a][0], at[b][k])) for a in at for b in at if a != b for k in want))
+        d["spots"][hit] = [float(spot[0] / shot.size[0] / rig.BIG), float(spot[1] / shot.size[1] / rig.BIG)]
+        if near > 0.15:
+            what = {"weapon": "the other weapon", "body": "the other's body"}.get(d["contact"], "the other figure")
+            bad.append(f"at the hit in frame {hit} the weapon is {near:.1f} heads away from {what}. Give the strike \"at\": \"meet\", or move them")
+    return bad
+
+
+def idle(s, d):
+    """[(first, last)] where no joint of anyone moves a tenth of a head in a frame for over a quarter of a second. The freeze
+    of a hit counts, so that nobody hangs about before or after it; a planned hold doesn't."""
+    rows, wide = poses(s, d), _wide(s, d)
+    still = {i for p in d["phases"] if p["name"] == "hold" for i in range(p["frames"][0], p["frames"][1] + 1)}
+    spots = [{c: np.array([x for ab in rig.bones(s["cast"][c]["puppet"], q).values() for x in ab]) + (q["at"] * wide[c], 0) for c, (q, _) in r.items()} for r in rows]
+    out, a = [], None
+    for i in range(1, len(rows) + 1):
+        slow = i < len(rows) and i not in still and max(float(np.hypot(*(spots[i][c] - spots[i - 1][c]).T).max()) for c in spots[i]) < 0.1
+        if slow:
+            a = i if a is None else a
+        elif a is not None:
+            if i - a > s["fps"] / 4:
+                out.append((a, i - 1))
+            a = None
+    return out
 
 
 def _effects(d, s, n):
@@ -443,7 +660,9 @@ def _effects(d, s, n):
         for k, (lo, hi) in RANGES.items():
             if k in e and not _num(e[k], lo, hi):
                 bad.append(f"{who}: {k} must be a number from {lo:g} to {hi:g}")
-        if "at" in e and not _spot(e["at"]):
+        if e.get("at") == "hit" and not (d["poses"] and d["contact"] and len(d["characters"]) > 1):
+            bad.append(f"{who}: \"at\": \"hit\" needs a drawn shot in which two figures touch")
+        elif "at" in e and e["at"] != "hit" and not _spot(e["at"]):
             bad.append(f"{who}: at must be [x, y] in fractions of the picture")
         if "color" in e:
             if colour(s, e["color"]):
@@ -453,8 +672,8 @@ def _effects(d, s, n):
         if kind == "shake":
             if not _whole(e.get("frame"), 0, n - 1):
                 bad.append(f"{who}: frame must be the frame of the hit")
-            elif d["hit"] is not None and e["frame"] < d["hit"]:
-                bad.append(f"{who}: it starts at {e['frame']}, before the hit at {d['hit']}")
+            elif d["hits"] and e["frame"] < d["hits"][0]:
+                bad.append(f"{who}: it starts at {e['frame']}, before the hit at {d['hits'][0]}")
             if "travel" not in e:
                 bad.append(f"{who}: travel must say how far the weapon goes during the strike, in picture widths: a faster blow shakes more")
             continue
@@ -465,15 +684,20 @@ def _effects(d, s, n):
         if kind == "impact":
             if f[1] - f[0] > 1:
                 bad.append(f"{who}: 1 or 2 frames, not {f[1] - f[0] + 1}")
-            if d["hit"] is not None and f[0] < d["hit"]:
-                bad.append(f"{who}: it starts at {f[0]}, before the hit at {d['hit']}")
+            if d["hits"] and f[0] < d["hits"][0]:
+                bad.append(f"{who}: it starts at {f[0]}, before the hit at {d['hits'][0]}")
         if kind == "smear":
             if f[1] - f[0] > 3:
                 bad.append(f"{who}: at most 4 frames; longer it is a ribbon, not a smear")
-            if not (isinstance(e.get("path"), list) and len(e["path"]) == 3 and all(_spot(p) for p in e["path"])):
+            if "who" in e:
+                if e["who"] not in d["characters"] or not d["poses"]:
+                    bad.append(f"{who}: who must be a drawn character of this shot; its arm and weapon are then the smear")
+                elif extra := {"path", "width", "strength"} & set(e):
+                    bad.append(f"{who}: {', '.join(sorted(extra))} can't go with who: the smear is the way its weapon went")
+            elif not (isinstance(e.get("path"), list) and len(e["path"]) == 3 and all(_spot(p) for p in e["path"])):
                 bad.append(f"{who}: path must be three points [x, y]: where the blade starts, the middle, and where it ends")
-    if sum(e.get("kind") == "shake" for e in d["effects"] if isinstance(e, dict)) > 1:
-        bad.append("one shake a shot: there is one hit")
+    if sum(e.get("kind") == "shake" for e in d["effects"] if isinstance(e, dict)) > max(1, len(d["hits"])):
+        bad.append("more shakes than hits")
     return bad
 
 
@@ -494,8 +718,8 @@ def check(folder, names=()):
                 on, hits = set(grid["beat_frames"]), set(grid["beat_frames"]) | set(grid["start_frames"])
                 if start and start not in on:
                     bad.append(f"the cut into it is at frame {start} of the film, off the beat. Nearest beats: {_near(on, start)}")
-                if d.get("hit") is not None and start + d["hit"] not in hits:
-                    bad.append(f"the hit is at frame {start + d['hit']} of the film, off the beat. Nearest: {_near(hits, start + d['hit'])}")
+                bad += [f"the hit is at frame {start + h} of the film, off the beat. Nearest: {_near(hits, start + h)}"
+                        for h in d.get("hits", []) if start + h not in hits]
             marks += [start + e["frames"][0] for e in d["effects"] if isinstance(e, dict) and e.get("kind") == "impact"
                       and isinstance(e.get("frames"), list) and len(e["frames"]) == 2 and _whole(e["frames"][0], 0, 100000)]
             start += d["frames"]
@@ -570,8 +794,8 @@ def track(s, d):
     push = {}
     for e in d["effects"]:
         if e["kind"] == "shake":
-            strike = sum(p["frames"][1] - p["frames"][0] + 1 for p in d["phases"] if p["name"] == "strike") or 3
-            push = {e["frame"] + i: xy for i, xy in enumerate(shake(e.get("angle", 0), e["travel"], strike))}
+            strike = _strike_before(d, e["frame"])
+            push = {**push, **{e["frame"] + i: xy for i, xy in enumerate(shake(e.get("angle", 0), e["travel"], strike))}}
     rows, body = [], []                                   # `body`: the frames in which the body moved on
     for p in d["phases"]:
         a, b = p["frames"]
@@ -637,35 +861,57 @@ def stalls(rows, d, fps):
     return out
 
 
-def finish(frames, s, d):
-    """The shot's frames with its effects. The impact frames come last, over everything else."""
+def masked(d):
+    """The frames whose effects need to know where the figures are."""
+    return sorted({i for e in d["effects"] if e["kind"] in ("lines", "impact") for i in range(e["frames"][0], e["frames"][1] + 1)})
+
+
+def _strike_before(d, frame):
+    """How many frames the last strike before this frame took."""
+    return next((p["frames"][1] - p["frames"][0] + 1 for p in reversed(d["phases"]) if p["name"] == "strike" and p["frames"][0] < frame), 3)
+
+
+def finish(frames, s, d, figures=None):
+    """The shot's frames with its effects. The impact frames come last, over everything else. `figures` is {frame: mask}:
+    there, speed lines pass behind the figures and an impact frame shows them as whole shapes."""
     from . import juice, strike
-    out, fps = list(frames), s["fps"]
+    out, fps, figures = list(frames), s["fps"], dict(figures or {})
     seed = int(hashlib.sha256(d["name"].encode()).hexdigest()[:8], 16)
     for k, e in enumerate(d["effects"]):
-        if e["kind"] in ("impact", "shake"):
+        if e["kind"] in ("impact", "shake") or e.get("who"):
             continue
         a, b = e["frames"]
         own = {("colour" if x == "color" else x): v for x, v in e.items() if x not in ("kind", "frames")}
+        if own.get("at") == "hit":                        # the blow nearest to where the effect starts
+            own["at"] = d["spots"][min(d["spots"], key=lambda h: abs(h - a))]
         for i in range(a, b + 1):
             if e["kind"] == "lines":
-                out[i] = juice.lines(out[i], seed + 97 * k + i, **own)
+                out[i] = juice.lines(out[i], seed + 97 * k + i, figure=figures.get(i), **own)
             elif e["kind"] == "smear":
                 out[i] = juice.smear(out[i], i - a, b - a + 1, seed=seed, **own)
             else:
                 own.setdefault("colour", "#FFB060" if e["kind"] == "embers" else "#D8CFC0")
                 out[i] = juice.particles(out[i], i - a, (b - a + 1) / fps, fps, seed + 97 * k, kind=e["kind"], **own)
+    push = {}
     for e in d["effects"]:
         if e["kind"] == "shake":
-            n = sum(p["frames"][1] - p["frames"][0] + 1 for p in d["phases"] if p["name"] == "strike") or 3
-            out = strike.camera(out, e["frame"], juice.shake(e.get("angle", 0), e["travel"], n))
+            for i, xy in enumerate(juice.shake(e.get("angle", 0), e["travel"], _strike_before(d, e["frame"]))):
+                push[e["frame"] + i] = tuple(np.add(push.get(e["frame"] + i, (0, 0)), xy))
+    if push:                                              # one pass for all hits, so that the picture is resampled once
+        first = min(push)
+        way = [push.get(i, (0, 0)) for i in range(first, max(push) + 1)]
+        out = strike.camera(out, first, way)
+        if figures:                                       # the masks move with the camera
+            none = np.zeros(out[0].shape[:2], np.uint8)
+            moved = strike.camera([figures.get(i, none) for i in range(len(out))], first, way)
+            figures = {i: moved[i] for i in figures}
     if s["grain"]:
         out = [juice.grain(f, seed + i // 2, s["grain"]) for i, f in enumerate(out)]
     dark, light = s["palette"].get("shadow", "#000000"), s["palette"].get("light", "#FFFFFF")
     for e in d["effects"]:
         if e["kind"] == "impact":
             for i in range(e["frames"][0], e["frames"][1] + 1):
-                out[i] = juice.impact(out[i], inverted=(i - e["frames"][0]) % 2 == 0, dark=dark, light=light)
+                out[i] = juice.impact(out[i], inverted=(i - e["frames"][0]) % 2 == 0, dark=dark, light=light, figure=figures.get(i))
     return out
 
 

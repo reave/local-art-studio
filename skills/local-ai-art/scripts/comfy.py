@@ -3285,6 +3285,65 @@ def _add_sound(video, audio, out):
         c.mux(to_snd.encode(None))
 
 
+def _scene_figures(a, s, d, paths, shown, frames):
+    """{frame: mask of the figures} for the frames whose effects go behind them."""
+    import numpy as np
+    from lart_art import layers, matte, scene
+    from PIL import Image
+    size, plate, done, out, lost = frames[0].shape[1::-1], None, {}, {}, {}
+    if d["set"]:
+        with Image.open(s["folder"] / s["files"][d["set"]]) as im:
+            plate = layers.cover(np.array(im.convert("RGB")), size)
+    for i in scene.masked(d):
+        c, k = shown[i]
+        if (c, k) not in done:
+            try:
+                done[c, k] = matte.given(paths[c], k, size)
+                if done[c, k] is None:
+                    if plate is None:
+                        raise matte.MatteError("the shot names no set to compare it with")
+                    done[c, k] = matte.figures(frames[i], plate)
+            except matte.MatteError as e:
+                done[c, k] = None
+                lost[c, k] = str(e)
+        if done[c, k] is not None:
+            out[i] = done[c, k]
+    for (c, k), why in lost.items():
+        print(f"LOOK {d['name']}: no figure found in frame {k} of {c}, so the effects there go over everything: {why}. "
+              f"Name the empty set as 'set', or `cutout` that frame and save it as {os.path.join(str(matte.folder(c)), f'{k:04d}.png')}")
+    return out
+
+
+def _scene_rig(a, scene):
+    """The layers and the poses of the drawn characters, as pictures to look at and to paint over."""
+    from lart_art import rig
+    from PIL import Image, ImageDraw
+    s = scene.load(a.dir)
+    cast = {w: c["puppet"] for w, c in s["cast"].items() if c["puppet"] and a.who in (None, w)}
+    if not cast:
+        raise scene.SceneError("no such character with a 'rig' line in characters.md, such as: rig: sword, ponytail, cape")
+    dark = s["palette"].get("shadow", "#1A1B26")
+    for who, r in cast.items():
+        folder = os.path.join(a.dir, "characters", who)
+        os.makedirs(folder, exist_ok=True)
+        for name in rig.LAYERS:
+            im, path = rig.sheet(r, dark, dark, name), os.path.join(folder, f"{name}.png")
+            if im.getbbox() and not os.path.exists(path):   # never over what someone painted
+                im.save(path)
+        print("output", folder)
+        page = Image.new("RGB", (4 * 480, 3 * 400), "#9AA9B8")
+        for k, name in enumerate(rig.POSES):
+            shot = rig.Shot({who: r}, [{who: ({**rig.BASE, **rig.pose(name), "at": 0.45}, 0)}], Image.new("RGB", (480, 400), "#9AA9B8"), (480, 400),
+                            dark, dark, height=0.66)
+            tile = Image.fromarray(shot.frame(0)[0])
+            ImageDraw.Draw(tile).text((8, 6), name, fill="#000000")
+            page.paste(tile, (k % 4 * 480, k // 4 * 400))
+        look = os.path.join(a.dir, "out", f"{who}_poses.jpg")
+        os.makedirs(os.path.dirname(look), exist_ok=True)
+        page.save(look, quality=90)
+        print("output", look)
+
+
 def _scene_cut(a, scene):
     from lart_art import film, provenance, timing
     from PIL import Image, ImageDraw
@@ -3312,17 +3371,25 @@ def _scene_cut(a, scene):
                 print(f"CHECK {c}: no record of what made it; ask the user where it came from")
     videos, size = [], None
     for d, _, _ in rows:
-        clips = {c: _clip_frames(paths[c]) for c in scene.clips(d)}
-        sizes = {f[0].shape[1::-1] for f in clips.values()} | ({size} if size else set())
+        if d["poses"]:
+            shown, clips = scene.drawn(s, d), {}
+            pairs = [shown.frame(i) for i in range(d["frames"])]
+            frames, figures = [f for f, _ in pairs], {i: pairs[i][1] for i in scene.masked(d)}
+        else:
+            clips = {c: _clip_frames(paths[c]) for c in scene.clips(d)}
+        sizes = {f[0].shape[1::-1] for f in clips.values() or [frames]} | ({size} if size else set())
         if len(sizes) > 1:
             raise scene.SceneError("the clips differ in size: " + ", ".join(f"{w}x{h}" for w, h in sorted(sizes)))
         size = sizes.pop()
         if size[0] % 2 or size[1] % 2:
             raise scene.SceneError(f"the clips are {size[0]}x{size[1]}; an MP4 needs even sizes")
-        shown = scene.plan(s, d, {c: len(f) for c, f in clips.items()})
-        for x, y in scene.stalls(shown, d, s["fps"]):
-            print(f"LOOK {d['name']}: the same picture stands from frame {x} to {y}; it will look frozen")
-        frames = scene.finish([clips[c][i] for c, i in shown], s, d)
+        if clips:
+            shown = scene.plan(s, d, {c: len(f) for c, f in clips.items()})
+            for x, y in scene.stalls(shown, d, s["fps"]):
+                print(f"LOOK {d['name']}: the same picture stands from frame {x} to {y}; it will look frozen")
+            frames = [clips[c][i] for c, i in shown]
+            figures = _scene_figures(a, s, d, paths, shown, frames)
+        frames = scene.finish(frames, s, d, figures)
         if (n := timing.flashes(frames, s["fps"])) > 3:
             raise scene.SceneError(f"{d['name']}: {n} full-screen flashes within one second, and more than three can cause "
                                    "seizures. Use fewer or shorter impact frames")
@@ -3421,7 +3488,7 @@ def cmd_scene(a):
                 n = d.get("frames")
                 if a.action == "check" and not bad:
                     print(f"PASS {d['name']}: {n} frames, {n / s['fps']:.2f} s, from film frame {d['start']}"
-                          + (f", hit at {d['hit']}" if d.get("hit") is not None else ""))
+                          + (f", hit at {', '.join(map(str, d['hits']))}" if d.get("hits") else ""))
                 for b in bad:
                     print(f"FAIL {d['name']}: {b}", file=to)
                 for b in look:
@@ -3444,6 +3511,8 @@ def cmd_scene(a):
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump({"fps": s["fps"], "frames": scene.track(s, rows[0][0])}, f, indent=1)
                 print("output", path)
+        elif a.action == "rig":
+            _scene_rig(a, scene)
         else:
             _scene_cut(a, scene)
     except (scene.SceneError, timing.TimingError, OSError) as e:
@@ -3999,6 +4068,9 @@ def main(argv=None):
     q.add_argument("picture", metavar="PICTURE")
     q.add_argument("--count", type=int, default=8, choices=range(1, 25), metavar="N")
     q.add_argument("--against", metavar="DIR")
+    q.add_argument("--who", metavar="CHARACTER")
+    q = act.add_parser("rig", help="the layers and poses of the drawn characters, as pictures to look at or paint over")
+    q.add_argument("dir", metavar="DIR")
     q.add_argument("--who", metavar="CHARACTER")
     for name, text in (("check", "check the lock, and every shot (exit 1 when one fails)"),
                        ("prompt", "the prompt and pictures for one shot that passes"),

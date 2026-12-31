@@ -1,0 +1,350 @@
+{
+ "beat": "A cuts up from below, B chops back at once, A beats the blade aside",
+ "kind": "exchange",
+ "contact": "weapon",
+ "characters": [
+  "fighter-b",
+  "fighter-a"
+ ],
+ "camera": "Side view, still until each hit",
+ "frames": 50,
+ "stage": {
+  "height": 0.74,
+  "ground": 0.9
+ },
+ "poses": {
+  "fighter-a": {
+   "pose": "guard",
+   "at": 0.17
+  },
+  "fighter-b": {
+   "pose": "guard",
+   "at": 0.63
+  }
+ },
+ "phases": [
+  {
+   "name": "anticipation",
+   "frames": [
+    0,
+    6
+   ],
+   "does": "A drops low with the blade behind",
+   "ease": "ease-in-out-quad",
+   "poses": {
+    "fighter-a": {
+     "pose": "low",
+     "squash": 0.1,
+     "at": 0.21
+    },
+    "fighter-b": {
+     "pose": "parry",
+     "weapon": 112,
+     "at": 0.62,
+     "arm": [
+      46,
+      104
+     ]
+    }
+   }
+  },
+  {
+   "name": "strike",
+   "frames": [
+    7,
+    8
+   ],
+   "does": "A shoots forward, the blade comes up from below",
+   "poses": {
+    "fighter-a": {
+     "pose": "slash",
+     "arm": [
+      100,
+      104
+     ],
+     "weapon": 24,
+     "at": "meet"
+    },
+    "fighter-b": {
+     "arm": [
+      40,
+      100
+     ],
+     "weapon": 106
+    }
+   }
+  },
+  {
+   "name": "impact",
+   "frames": [
+    9,
+    10
+   ],
+   "does": "Blade on blade, all still"
+  },
+  {
+   "name": "follow-through",
+   "frames": [
+    11,
+    16
+   ],
+   "does": "B is knocked back and swings the blade up, A steps in",
+   "ease": "cubic-bezier(0.3, 0.45, 0.6, 0.95)",
+   "poses": {
+    "fighter-b": {
+     "pose": "raise",
+     "at": 0.67,
+     "slide": 1
+    },
+    "fighter-a": {
+     "pose": "parry",
+     "weapon": 82,
+     "at": 0.39,
+     "arm": [
+      34,
+      90
+     ]
+    }
+   }
+  },
+  {
+   "name": "strike",
+   "frames": [
+    17,
+    18
+   ],
+   "does": "B brings the blade down on A's",
+   "poses": {
+    "fighter-b": {
+     "pose": "chop",
+     "arm": [
+      84,
+      92
+     ],
+     "crouch": 0.2,
+     "lean": 28,
+     "weapon": 18,
+     "at": "meet"
+    },
+    "fighter-a": {
+     "weapon": 74,
+     "crouch": 0.24,
+     "face": "glare",
+     "arm": [
+      25,
+      80
+     ]
+    }
+   }
+  },
+  {
+   "name": "impact",
+   "frames": [
+    19,
+    20
+   ],
+   "does": "Blade on blade, A's knees give"
+  },
+  {
+   "name": "follow-through",
+   "frames": [
+    21,
+    27
+   ],
+   "does": "A sinks, slides back and coils to strike",
+   "ease": "cubic-bezier(0.3, 0.45, 0.6, 0.95)",
+   "poses": {
+    "fighter-a": {
+     "pose": "low",
+     "at": 0.27,
+     "slide": 1
+    },
+    "fighter-b": {
+     "pose": "guard",
+     "weapon": 78,
+     "at": 0.65,
+     "arm": [
+      60,
+      110
+     ]
+    }
+   }
+  },
+  {
+   "name": "strike",
+   "frames": [
+    28,
+    29
+   ],
+   "does": "A shoots forward and up into B's blade",
+   "poses": {
+    "fighter-a": {
+     "pose": "slash",
+     "arm": [
+      104,
+      108
+     ],
+     "weapon": 30,
+     "at": "meet"
+    },
+    "fighter-b": {
+     "pose": "parry",
+     "arm": [
+      42,
+      102
+     ],
+     "weapon": 96
+    }
+   }
+  },
+  {
+   "name": "impact",
+   "frames": [
+    30,
+    32
+   ],
+   "does": "Blade on blade, all still"
+  },
+  {
+   "name": "follow-through",
+   "frames": [
+    33,
+    49
+   ],
+   "does": "B's blade flies back and B skids away, A swings through",
+   "ease": "cubic-bezier(0.2, 0.6, 0.55, 0.95)",
+   "poses": {
+    "fighter-b": [
+     {
+      "pose": "hit",
+      "weapon": 128,
+      "arm": [
+       120,
+       150
+      ],
+      "at": 0.77
+     },
+     {
+      "pose": "brace",
+      "weapon": 28,
+      "at": 0.85
+     }
+    ],
+    "fighter-a": [
+     {
+      "arm": [
+       134,
+       146
+      ],
+      "weapon": 84,
+      "lean": 14
+     },
+     {
+      "arm": [
+       70,
+       84
+      ],
+      "weapon": 18,
+      "lean": 20,
+      "crouch": 0.26,
+      "face": "glare"
+     }
+    ]
+   }
+  }
+ ],
+ "effects": [
+  {
+   "kind": "smear",
+   "frames": [
+    7,
+    8
+   ],
+   "who": "fighter-a"
+  },
+  {
+   "kind": "smear",
+   "frames": [
+    17,
+    17
+   ],
+   "who": "fighter-b"
+  },
+  {
+   "kind": "smear",
+   "frames": [
+    28,
+    29
+   ],
+   "who": "fighter-a"
+  },
+  {
+   "kind": "lines",
+   "frames": [
+    28,
+    29
+   ],
+   "at": "hit",
+   "clear": 0.1
+  },
+  {
+   "kind": "impact",
+   "frames": [
+    30,
+    30
+   ]
+  },
+  {
+   "kind": "shake",
+   "frame": 9,
+   "angle": 40,
+   "travel": 0.2
+  },
+  {
+   "kind": "shake",
+   "frame": 19,
+   "angle": 250,
+   "travel": 0.25
+  },
+  {
+   "kind": "shake",
+   "frame": 30,
+   "angle": 20,
+   "travel": 0.4
+  },
+  {
+   "kind": "embers",
+   "frames": [
+    9,
+    20
+   ],
+   "at": "hit",
+   "count": 16,
+   "spread": 120,
+   "color": "#FFB060"
+  },
+  {
+   "kind": "embers",
+   "frames": [
+    19,
+    30
+   ],
+   "at": "hit",
+   "count": 16,
+   "spread": 120,
+   "color": "#FFB060"
+  },
+  {
+   "kind": "embers",
+   "frames": [
+    31,
+    49
+   ],
+   "at": "hit",
+   "count": 40,
+   "spread": 140,
+   "speed": 1.1,
+   "color": "#FFB060"
+  }
+ ]
+}
